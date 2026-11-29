@@ -1,5 +1,15 @@
 [
   {
+    "id": "p-mx1eptp851tr",
+    "title": "261129",
+    "category": "연구 노트",
+    "tags": [],
+    "createdAt": "2026-11-29T05:36:52.892Z",
+    "updatedAt": "2026-11-29T06:00:48.302Z",
+    "draft": false,
+    "html": "<p style=\"text-align: center;\"><img data-type=\"figure\" src=\"https://duckseul.github.io/journal/images/ee47d4bf64266841.png\" alt=\"\" style=\"width: 49%;\"><img data-type=\"figure\" src=\"https://duckseul.github.io/journal/images/9febfc781cfb0d95.png\" alt=\"\" style=\"width: 49%;\"></p><p style=\"text-align: center;\">physical unit cell을 impedance strip으로 homogenization함.</p><p style=\"text-align: center;\"></p><p style=\"text-align: center;\">physical unit cell simulation setting</p><p style=\"text-align: center;\">Floquet Port 1, 2</p><p style=\"text-align: center;\">Mode 1, 2 (mode 1이 y-pol, 2가 x-pol이였음)</p><p style=\"text-align: center;\"></p><p style=\"text-align: center;\">x-pol block = <span data-type=\"math-inline\" data-latex=\"\\begin{bmatrix}S(FP1:2,FP1:2) &amp; S(FP1:2,FP2:2)\\\\ S(FP2:2,FP1:2) &amp; S(FP2:2,FP2:2)\\end{bmatrix}\">\\begin{bmatrix}S(FP1:2,FP1:2) &amp; S(FP1:2,FP2:2)\\\\ S(FP2:2,FP1:2) &amp; S(FP2:2,FP2:2)\\end{bmatrix}</span></p><p style=\"text-align: center;\">y-pol block = <span data-type=\"math-inline\" data-latex=\"\\begin{bmatrix}S(FP1:1,FP1:1) &amp; S(FP1:1,FP2:1)\\\\ S(FP2:1,FP1:1) &amp; S(FP2:1,FP2:1)\\end{bmatrix}\">\\begin{bmatrix}S(FP1:1,FP1:1) &amp; S(FP1:1,FP2:1)\\\\ S(FP2:1,FP1:1) &amp; S(FP2:1,FP2:1)\\end{bmatrix}</span></p><p style=\"text-align: center;\"></p><p style=\"text-align: center;\"><span data-type=\"math-inline\" data-latex=\"\\begin{bmatrix}S(1:x,1:x) &amp; S(1:x,2:x)\\\\ S(2:x,1:x) &amp; S(2:x,2:x)\\end{bmatrix},\">\\begin{bmatrix}S(1:x,1:x) &amp; S(1:x,2:x)\\\\ S(2:x,1:x) &amp; S(2:x,2:x)\\end{bmatrix},</span><span data-type=\"math-inline\" data-latex=\"\\begin{bmatrix}S(1:y,1:y) &amp; S(1:y,2:y)\\\\ S(2:y,1:y) &amp; S(2:y,2:y)\\end{bmatrix}\">\\begin{bmatrix}S(1:y,1:y) &amp; S(1:y,2:y)\\\\ S(2:y,1:y) &amp; S(2:y,2:y)\\end{bmatrix}</span></p><p style=\"text-align: center;\"><img data-type=\"figure\" src=\"/journal/images/8bc2e05637f13f94.png\" alt=\"\"></p>"
+  },
+  {
     "id": "p-mwycc8nu38h9",
     "title": "261127 Huygens' Box Phase Shifter",
     "category": "연구 노트",
