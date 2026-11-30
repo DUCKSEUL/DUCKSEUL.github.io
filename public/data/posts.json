@@ -1,5 +1,16 @@
 [
   {
+    "id": "p-mx2uyn3epqj8",
+    "title": "261130 Wilkinson Divider 설계",
+    "category": "연구 노트",
+    "tags": [],
+    "createdAt": "2026-11-30T05:59:24.266Z",
+    "updatedAt": "2026-11-30T09:08:06.123Z",
+    "draft": false,
+    "isPublic": true,
+    "html": "<h2 style=\"text-align: center;\"><span style=\"font-size: 19pt;\"><strong>설계</strong></span></h2><p style=\"text-align: center;\"><img data-type=\"figure\" src=\"/journal/images/218bffd9f6e95fe6.png\" alt=\"\"></p><p style=\"text-align: center;\"><img data-type=\"figure\" src=\"/journal/images/ae2ff501d5add566.png\" alt=\"\" style=\"width: 32.3%;\"><img data-type=\"figure\" src=\"/journal/images/ab1c9693fab64591.png\" alt=\"\" style=\"width: 32.3%;\"><img data-type=\"figure\" src=\"/journal/images/01d94495f6ac1284.png\" alt=\"\" style=\"width: 32.3%;\"></p><p style=\"text-align: center;\">순서대로 Self-term / S21, S31 / Isolation (S32, S23)</p><p style=\"text-align: center;\"></p><p style=\"text-align: center;\">Wilkinson divider 평가점</p><p style=\"text-align: center;\">1. 삽입손실 S21, S31</p><p style=\"text-align: center;\">2. 격리도 S32, S23</p><p style=\"text-align: center;\">3. 입출력 반사 손실 S11, S22, S33</p><p style=\"text-align: center;\"></p><p style=\"text-align: center;\">저항 칩 달려있는 곳의 0.15 mm이 애매하기 때문에..</p><p style=\"text-align: center;\"><img data-type=\"figure\" src=\"/journal/images/b65cffbaa74400d3.png\" alt=\"\"></p><p style=\"text-align: center;\">모양 다듬었음.</p><p style=\"text-align: center;\"><img data-type=\"figure\" src=\"/journal/images/09e936ba15ef7697.png\" alt=\"\" style=\"width: 32.3%;\"><img data-type=\"figure\" src=\"/journal/images/61d5d56ae119fec6.png\" alt=\"\" style=\"width: 32.3%;\"><img data-type=\"figure\" src=\"/journal/images/8ea52acb350a4216.png\" alt=\"\" style=\"width: 32.3%;\"></p><p style=\"text-align: center;\">모든 지표가 좋음을 확인</p><hr data-style=\"line\"><h2 style=\"text-align: center;\">Sensitivity Analysis</h2><p style=\"text-align: center;\"><img data-type=\"figure\" src=\"/journal/images/3269427ea8e3f9d8.png\" alt=\"\"></p><p style=\"text-align: center;\">sensitive 하지 않음을 확인</p><p></p>"
+  },
+  {
     "id": "start-research-journal",
     "title": "연구 일지를 시작합니다",
     "category": "공지",
