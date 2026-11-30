@@ -42,7 +42,7 @@ async function extractImages(html, images) {
 
 const imageNames = (html = '') => [...html.matchAll(SITE_IMG)].map((m) => m[1].slice(IMAGE_URL.length + 1))
 
-const clean = ({ source, syncedAt, private: _private, hasPublic, ...p }) => p // eslint-disable-line no-unused-vars
+const clean = ({ source, syncedAt, private: _private, hasPublic, saveState, ...p }) => p // eslint-disable-line no-unused-vars
 
 async function listDir(path, ref) {
   try {
@@ -78,12 +78,14 @@ async function commit(build, message) {
 }
 
 async function withRetry(fn) {
-  try {
-    return await fn()
-  } catch (e) {
-    // 그 사이 다른 커밋이 올라와 fast-forward가 안 되면 한 번 더 시도
-    if (e.status === 422 || e.status === 409) return fn()
-    throw e
+  for (let i = 0; ; i++) {
+    try {
+      return await fn()
+    } catch (e) {
+      // 그 사이 다른 커밋이 올라와 fast-forward가 안 되면 최신 상태를 다시 읽어 재시도
+      if ((e.status !== 422 && e.status !== 409) || i >= 3) throw e
+      await new Promise((r) => setTimeout(r, 600 * (i + 1)))
+    }
   }
 }
 
@@ -118,11 +120,15 @@ async function attempt({ upserts, deletes, message }) {
 
     // 4. 트리 구성: 새 사진(blob) + posts.json + 삭제
     const tree = []
-    for (const [name, b64] of images) {
-      if (existingImages.has(name)) continue
-      const blob = await gh(`${R}/git/blobs`, { method: 'POST', body: { content: b64, encoding: 'base64' } })
-      tree.push({ path: `${IMAGE_DIR}/${name}`, mode: '100644', type: 'blob', sha: blob.sha })
+    const queue = [...images].filter(([name]) => !existingImages.has(name))
+    const worker = async () => {
+      for (let item = queue.shift(); item; item = queue.shift()) {
+        const [name, b64] = item
+        const blob = await gh(`${R}/git/blobs`, { method: 'POST', body: { content: b64, encoding: 'base64' } })
+        tree.push({ path: `${IMAGE_DIR}/${name}`, mode: '100644', type: 'blob', sha: blob.sha })
+      }
     }
+    await Promise.all(Array.from({ length: 4 }, worker)) // 최대 4장씩 동시에 (GitHub 요청 제한을 넘지 않게)
     tree.push({ path: POSTS_PATH, mode: '100644', type: 'blob', content: JSON.stringify(merged, null, 2) + '\n' })
     for (const name of unused) tree.push({ path: `${IMAGE_DIR}/${name}`, mode: '100644', type: 'blob', sha: null })
 

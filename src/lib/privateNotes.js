@@ -150,7 +150,7 @@ export async function assertPrivateRepo(repo) {
 
 export const newRepoUrl = (repo) => `https://github.com/new?name=${encodeURIComponent(repo.name)}&visibility=private`
 
-const clean = ({ source, syncedAt, private: _p, ...p }) => p // eslint-disable-line no-unused-vars
+const clean = ({ source, syncedAt, private: _p, hasPublic, saveState, ...p }) => p // eslint-disable-line no-unused-vars
 
 const sortPosts = (list) => list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
 

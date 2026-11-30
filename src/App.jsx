@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import Header from './components/Header.jsx'
+import SaveStatus from './components/SaveStatus.jsx'
 import { ToastHost } from './components/ui.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import JournalList from './pages/JournalList.jsx'
@@ -56,6 +57,7 @@ export default function App() {
           </div>
         </footer>
       )}
+      <SaveStatus />
       <ToastHost />
     </>
   )

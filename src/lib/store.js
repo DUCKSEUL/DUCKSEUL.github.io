@@ -20,6 +20,8 @@ let ready = false
 // 비공개 저장소 상태: off(방문자) | loading | ok | no-repo | no-file | error
 let privatePosts = []
 let privateStatus = { state: 'off' }
+// 저장 대기열(saveQueue.js)에 있는 글 — 커밋이 끝나기 전에도 관리자 화면에는 방금 저장한 내용을 보여 줌
+let queued = []
 const listeners = new Set()
 
 /** 공개 글인지 — isPublic 필드가 없는 예전 글은 공개로 간주 (하위 호환) */
@@ -42,8 +44,9 @@ function compute() {
     else if (p.syncedAt) map.set(p.id, { ...p, source: 'syncing' })
     else map.set(p.id, { ...p, source: publishedIds.has(p.id) ? 'modified' : 'local' })
   }
-  // 비공개 저장소의 글이 가장 우선 (공개본이 배포에서 빠지기 전까지도 비공개로 보이도록)
+  // 비공개 저장소의 글이 우선 (공개본이 배포에서 빠지기 전까지도 비공개로 보이도록)
   for (const p of privatePosts) map.set(p.id, { ...p, isPublic: false, draft: true, private: true, source: 'private', hasPublic: publishedIds.has(p.id) })
+  for (const p of queued) map.set(p.id, { ...p, hasPublic: publishedIds.has(p.id) })
   return [...map.values()].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
 }
 
@@ -52,6 +55,21 @@ let snapshot = { posts: compute(), ready, privateStatus }
 function emit() {
   snapshot = { posts: compute(), ready, privateStatus }
   listeners.forEach((l) => l())
+}
+
+export function setQueuedPosts(list) {
+  queued = list
+  emit()
+}
+
+/** 저장소(공개·로컬·비공개)에 있는 이 글의 가장 최근 수정 시각 */
+export function savedUpdatedAt(id) {
+  return [...published, ...local, ...privatePosts].reduce((t, p) => (p.id === id && (p.updatedAt || '') > t ? p.updatedAt : t), '')
+}
+
+/** 비공개 글 목록을 불러올 때까지 기다림 (최대 10초) — 공개/비공개 판단 전에 사용 */
+export async function privateReady() {
+  for (let i = 0; i < 100 && (privateStatus.state === 'loading' || privateStatus.state === 'off'); i++) await new Promise((r) => setTimeout(r, 100))
 }
 
 // ── 비공개 저장소 연동 (관리자 전용) ─────────────
@@ -142,28 +160,28 @@ async function readRepoImage(name) {
 async function inlineSiteImages(html = '', strict = false) {
   const prefix = `src="${IMAGE_URL}/`
   const names = new Set(html.split(prefix).slice(1).map((s) => s.slice(0, s.indexOf('"'))))
-  for (const name of names) {
+  const load = async (name) => {
     const mime = MIME[name.split('.').pop().toLowerCase()]
-    if (!mime) continue
-    let b64 = ''
+    if (!mime) return null
     try {
       const res = await fetch(`${IMAGE_URL}/${name}`)
       // 없는 파일에 index.html을 돌려주는 경우를 사진으로 오인하지 않도록 형식 확인
-      if (res.ok && (res.headers.get('content-type') || '').startsWith('image/')) b64 = await toBase64(await res.blob())
+      if (res.ok && (res.headers.get('content-type') || '').startsWith('image/')) return { mime, b64: await toBase64(await res.blob()) }
     } catch {
       /* 아래에서 저장소를 직접 읽음 */
     }
-    if (!b64) {
-      try {
-        b64 = await readRepoImage(name)
-      } catch (e) {
-        // 공개본을 내리는 중이면 사진을 잃지 않게 중단 · 이미 비공개인 글은 저장 자체는 계속
-        if (strict) throw new Error(`사진 ${name}을 읽지 못해 비공개 전환을 멈췄어요 (${e.message}).`)
-        console.warn('[journal] 사진을 찾지 못해 주소를 그대로 둡니다:', name, e)
-        continue
-      }
+    try {
+      return { mime, b64: await readRepoImage(name) }
+    } catch (e) {
+      // 공개본을 내리는 중이면 사진을 잃지 않게 중단 · 이미 비공개인 글은 저장 자체는 계속
+      if (strict) throw new Error(`사진 ${name}을 읽지 못해 비공개 전환을 멈췄어요 (${e.message}).`)
+      console.warn('[journal] 사진을 찾지 못해 주소를 그대로 둡니다:', name, e)
+      return null
     }
-    html = html.split(`${prefix}${name}"`).join(`src="data:image/${mime};base64,${b64}"`)
+  }
+  const loaded = await Promise.all([...names].map(async (name) => [name, await load(name)]))
+  for (const [name, img] of loaded) {
+    if (img) html = html.split(`${prefix}${name}"`).join(`src="data:image/${img.mime};base64,${img.b64}"`)
   }
   return html
 }
@@ -172,13 +190,13 @@ async function inlineSiteImages(html = '', strict = false) {
  * 비공개 저장소에 저장. unpublish면 공개 저장소에서도 삭제(공개 → 비공개 전환).
  * @returns {{ unpublished: boolean }}
  */
-export async function savePrivatePost(post, { unpublish = false } = {}) {
+export async function savePrivatePost(post, { unpublish = false, force = false } = {}) {
   const { user } = getAdminState()
   if (!isAdminNow()) throw new Error('관리자 로그인이 필요해요.')
   const { writePrivate, privateRepo } = await privateApi()
   const repo = privateRepo(user?.login)
-  const rec = clean({ ...post, isPublic: false, draft: true, html: await inlineSiteImages(post.html, unpublish && isPubliclyListed(post.id)) })
-  const wasRemote = unpublish && isPubliclyListed(rec.id) // 로컬 기록을 지우기 전에 판단
+  const rec = clean({ ...post, isPublic: false, draft: true, html: await inlineSiteImages(post.html, unpublish && (force || isPubliclyListed(post.id))) })
+  const wasRemote = unpublish && (force || isPubliclyListed(rec.id)) // 로컬 기록을 지우기 전에 판단
   privatePosts = await writePrivate(repo, { upserts: [rec] }, `private: 「${rec.title}」 저장`)
   privateStatus = { state: 'ok', repo, count: privatePosts.length, loadedAt: Date.now() }
   dropLocal(rec.id)
@@ -306,9 +324,11 @@ export function usePosts() {
 }
 
 const clean = (p) => {
-  const { source, syncedAt, private: _private, hasPublic, ...rest } = p // eslint-disable-line no-unused-vars
+  const { source, syncedAt, private: _private, hasPublic, saveState, ...rest } = p // eslint-disable-line no-unused-vars
   return rest
 }
+
+export const cleanPost = clean
 
 export async function savePost(post) {
   const rec = clean(post)

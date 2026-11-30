@@ -11,20 +11,25 @@ export default function PostListItem({ post, onDelete }) {
         <div className="post-item-body">
           <p className="post-item-cat">
             <span>{post.category || '연구 노트'}</span>
-            {post.draft && post.source !== 'private' && (
+            {post.draft && !['private', 'saving'].includes(post.source) && (
               <em className="badge private" title="이 브라우저에만 저장된 글">
                 {post.source === 'modified' ? '이 브라우저에만 · 공개본 있음' : '이 브라우저에만 저장'}
               </em>
             )}
             {post.source === 'local' && !post.draft && <em className="badge warn">발행 전</em>}
             {post.source === 'modified' && !post.draft && <em className="badge warn">발행 전 수정본</em>}
+            {post.source === 'saving' && (
+              <em className={`badge ${['waiting', 'running'].includes(post.saveState) ? 'sync' : 'warn'}`}>
+                {['waiting', 'running'].includes(post.saveState) ? '저장 중' : '저장 안 됨'}
+              </em>
+            )}
             {post.source === 'syncing' && <em className="badge sync">배포 대기</em>}
           </p>
           <h3>
             {post.title}
             {!isPublicPost(post) && (
               <em className="lock-badge" title="비공개 저장소에 저장된 글 · 나에게만 보여요">
-                🔒 비공개{post.hasPublic && <span> · 공개본 {isPubliclyListed(post.id) ? '남아 있음' : '내려가는 중'}</span>}
+                🔒 비공개{post.hasPublic && post.source === 'private' && <span> · 공개본 {isPubliclyListed(post.id) ? '남아 있음' : '내려가는 중'}</span>}
               </em>
             )}
           </h3>

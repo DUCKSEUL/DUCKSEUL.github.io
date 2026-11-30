@@ -10,7 +10,7 @@ import VisibilitySwitch from '../components/VisibilitySwitch.jsx'
 import { usePosts, formatDateTime, isPublicPost, isPubliclyListed } from '../lib/store.js'
 import { removePost, deleteMessage } from '../lib/removePost.js'
 import { useAdmin } from '../lib/admin.js'
-import { makePublic, makePrivate } from '../lib/visibility.js'
+import { enqueueSave } from '../lib/saveQueue.js'
 import { renderMathIn } from '../lib/math.js'
 import NotFound from './NotFound.jsx'
 
@@ -64,7 +64,6 @@ export default function JournalPost() {
   const [confirmDel, setConfirmDel] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const { isAdmin, status } = useAdmin()
-  const [switching, setSwitching] = useState(false)
   const [toc, setToc] = useState([])
   const [active, setActive] = useState(null)
   const [tocOpen, setTocOpen] = useState(false) // 플로팅 목차 카드 펼침
@@ -139,20 +138,8 @@ export default function JournalPost() {
   // 비공개 저장은 됐지만 공개 저장소에서 내리는 데 실패한 글 → 아직 방문자에게 보이므로 경고 + 다시 시도
   const stillPublic = post.source === 'private' && isPubliclyListed(post.id)
   // 원클릭 공개/비공개 전환 (이 브라우저에만 있는 수정본·발행 전 글은 편집 화면에서 처리)
-  const canSwitch = isAdmin && ['private', 'published', 'syncing'].includes(post.source)
-  const switchTo = async (next) => {
-    setSwitching(true)
-    try {
-      if (next) await makePublic(post)
-      else await makePrivate(post)
-      toast(next ? '🌐 공개 게시로 전환했어요. 1~2분 뒤 방문자에게 보여요.' : '🔒 비공개로 전환했어요. 1~2분 뒤 사이트에서도 사라져요.')
-    } catch (e) {
-      console.warn(e)
-      toast(`전환하지 못했어요: ${e.message}`, 'error')
-    } finally {
-      setSwitching(false)
-    }
-  }
+  const canSwitch = isAdmin && ['private', 'published', 'syncing', 'saving'].includes(post.source)
+  const switchTo = (next) => enqueueSave(post, next)
 
   const idx = posts.indexOf(post)
   const newer = posts[idx - 1]
@@ -213,7 +200,7 @@ export default function JournalPost() {
               {post.updatedAt && post.updatedAt !== post.createdAt && <span>· 수정 {formatDateTime(post.updatedAt)}</span>}
             </p>
             <div className="post-actions">
-              {canSwitch && <VisibilitySwitch isPublic={isPublic} onChange={switchTo} disabled={switching} size="sm" />}
+              {canSwitch && <VisibilitySwitch isPublic={isPublic} onChange={switchTo} size="sm" />}
               {isAdmin && (
                 <>
                   <button className="btn btn-sm btn-naver" onClick={copyNaver} disabled={copying}>
@@ -243,8 +230,8 @@ export default function JournalPost() {
             {stillPublic ? (
               <>
                 <strong>⚠️ 공개본이 아직 남아 있어 방문자에게 보여요.</strong>
-                <button className="link-btn" onClick={() => switchTo(false)} disabled={switching}>
-                  {switching ? '내리는 중…' : '공개 해제 다시 시도'}
+                <button className="link-btn" onClick={() => switchTo(false)}>
+                  공개 해제 다시 시도
                 </button>
               </>
             ) : (
@@ -255,7 +242,7 @@ export default function JournalPost() {
             )}
           </p>
         )}
-        {isAdmin && post.draft && post.source !== 'private' && (
+        {isAdmin && post.draft && !['private', 'saving'].includes(post.source) && (
           <p className="private-note" role="note">
             <Icon name="note" size={18} />
             {post.source === 'modified'

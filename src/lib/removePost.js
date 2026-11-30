@@ -1,6 +1,7 @@
 // 글 삭제 공통 흐름: 이 브라우저에서 지우고, 저장소에 있던 글이면 삭제 커밋까지 올림
 import { toast } from '../components/ui.jsx'
-import { deletePost, markSynced, isOnRemote, removePrivatePost } from './store.js'
+import { deletePost, markSynced, isOnRemote, isPrivatePost, removePrivatePost } from './store.js'
+import { settleSave } from './saveQueue.js'
 
 /** 확인 문구: 어디에서 지워지는지 */
 export function deleteMessage(post) {
@@ -17,7 +18,8 @@ export function deleteMessage(post) {
 
 export async function removePost(post) {
   const { id, title } = post
-  if (post.source === 'private') {
+  await settleSave(id) // 뒤에서 저장 중이면 끝나길 기다림 (삭제한 글이 다시 올라오지 않도록)
+  if (isPrivatePost(id)) {
     try {
       await removePrivatePost(id)
     } catch (e) {

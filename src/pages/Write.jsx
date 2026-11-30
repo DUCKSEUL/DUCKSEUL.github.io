@@ -12,7 +12,8 @@ import DividerPopover from '../editor/DividerPopover.jsx'
 import Modal from '../components/Modal.jsx'
 import { Icon, toast, useDocumentTitle } from '../components/ui.jsx'
 import VisibilitySwitch from '../components/VisibilitySwitch.jsx'
-import { usePosts, savePost, newId, markSynced, savePrivatePost, removePrivatePost, isPubliclyListed, isPublicPost } from '../lib/store.js'
+import { enqueueSave } from '../lib/saveQueue.js'
+import { usePosts, newId, isPubliclyListed, isPublicPost } from '../lib/store.js'
 import { useAdmin } from '../lib/admin.js'
 import AdminOnly from '../components/AdminOnly.jsx'
 import { saveDraft, loadDraft, clearDraft, relativeTime } from '../lib/drafts.js'
@@ -64,7 +65,7 @@ export default function Write() {
   return <EditorPage key={id || 'new'} initial={existing} categories={[...new Set(posts.map((p) => p.category).filter(Boolean))]} />
 }
 
-function SaveBadge({ savedAt, saving, privateAt }) {
+function SaveBadge({ savedAt, saving }) {
   const [, tick] = useState(0)
   useEffect(() => {
     const t = setInterval(() => tick((n) => n + 1), 1000)
@@ -73,11 +74,7 @@ function SaveBadge({ savedAt, saving, privateAt }) {
   return (
     <span className={`save-badge ${savedAt ? 'is-saved' : ''}`} aria-live="polite">
       <span className={`dot ${saving ? 'is-saving' : ''}`} />
-      {privateAt && (!savedAt || privateAt >= savedAt)
-        ? `${relativeTime(privateAt)} 저장됨 (나만 보기)`
-        : savedAt
-          ? `${relativeTime(savedAt)} 자동 백업됨`
-          : '작성 중'}
+      {savedAt ? `${relativeTime(savedAt)} 자동 백업됨` : '작성 중'}
     </span>
   )
 }
@@ -105,10 +102,8 @@ function EditorPage({ initial, categories }) {
   const [saving, setSaving] = useState(false)
   const [recovery, setRecovery] = useState(null)
   const [linkState, setLinkState] = useState(null)
-  const [publishing, setPublishing] = useState(false)
-  const [privateAt, setPrivateAt] = useState(null)
-  const [savingPrivate, setSavingPrivate] = useState(false)
-  const wasPrivate = initial?.source === 'private'
+  const submitting = useRef(false)
+  const wasPrivate = !!initial && (initial.source === 'private' || (initial.source === 'saving' && !isPublicPost(initial)))
   const onPublic = !!initial && isPubliclyListed(initial.id)
   // 공개 설정 (새 글 기본값: 공개) — 저장 버튼을 눌러야 실제로 반영됨
   const [isPublic, setIsPublic] = useState(!(wasPrivate || (initial && !isPublicPost(initial)) || (initial?.draft && !onPublic)))
@@ -401,46 +396,24 @@ function EditorPage({ initial, categories }) {
     html: editor.getHTML(),
   })
 
-  // 비공개 저장: 관리자 GitHub 계정의 private 저장소(private-posts.json)에 커밋 → 어느 기기에서든 Admin 로그인 시 보임
-  // 공개돼 있던 글이면 공개 저장소에서도 삭제(공개 → 비공개 전환)
-  const savePrivate = async (after) => {
-    if (!editorRef.current || publishing || savingPrivate) return
-    const post = buildPost(true)
-    const finish = () => {
+  // 저장·발행: 대기열에 맡기고 바로 글 화면으로 (GitHub 커밋은 뒤에서 진행 — saveQueue.js)
+  // - 비공개: private 저장소에 저장, 공개돼 있던 글이면 공개 저장소에서도 삭제 / 공개: 공개 저장소에 발행
+  const submit = async (toPublic, after) => {
+    if (!editorRef.current || submitting.current) return
+    submitting.current = true
+    try {
+      const stored = await enqueueSave(buildPost(!toPublic), toPublic)
       dirty.current = false
       markSaved()
-      setPrivateAt(Date.now())
+      if (stored) await clearDraft(draftKey)
+      else await saveDraft(draftKey, { ...latest.current, html: editorRef.current.getHTML(), savedAt: Date.now() }).catch(() => {})
       if (typeof after === 'function') after()
       else navigate(`/journal/${postId}`)
-    }
-    setSavingPrivate(true)
-    try {
-      const res = await savePrivatePost(post, { unpublish: true })
-      await clearDraft(draftKey)
-      finish()
-      if (res.unpublishError) toast(`비공개 저장소에는 저장했지만 공개 글을 내리지 못했어요. 아직 공개 상태예요: ${res.unpublishError}`, 'error')
-      else if (res.unpublished) toast('🔒 비공개로 전환했어요. 공개 저장소에서 삭제했고 1~2분 뒤 사이트에서도 사라져요.')
-      else toast('🔒 비공개 저장소에 저장했어요. 다른 기기에서도 Admin 로그인 시 보여요.')
-    } catch (e) {
-      console.warn(e)
-      // 공개 글의 비공개 전환 실패: 공개 상태가 그대로이므로 편집 화면에 머물러 다시 시도할 수 있게
-      if (onPublic) {
-        toast(`비공개로 전환하지 못했어요. 글은 아직 공개 상태예요: ${e.message}`, 'error')
-        return
-      }
-      // 비공개 저장소에 못 올렸으면 글이 사라지지 않도록 이 브라우저에 임시 보관
-      try {
-        await savePost(post)
-        await clearDraft(draftKey)
-        finish()
-        toast(`비공개 저장소 저장 실패: ${e.message} — 이 브라우저에만 임시로 저장했어요.`, 'error')
-      } catch {
-        toast('저장하지 못했어요. 백업 후 다시 시도해 주세요.', 'error')
-      }
     } finally {
-      setSavingPrivate(false)
+      submitting.current = false
     }
   }
+  const savePrivate = (after) => submit(false, after)
   const publishLabel = wasPrivate || !onPublic ? '공개 게시' : '수정 발행'
   // 공개 글을 수정하던 중 Ctrl+S: 공개 상태는 그대로 두고 즉시 임시저장만
   const backupNow = async () => {
@@ -454,45 +427,13 @@ function EditorPage({ initial, categories }) {
   }
   saveRef.current = () => (isPublic ? backupNow() : savePrivate())
 
-  const publish = async () => {
+  const publish = () => {
     if (!title.trim()) {
       toast('제목을 입력해 주세요.', 'error')
       document.getElementById('post-title')?.focus()
       return
     }
-    const post = buildPost(false)
-    // 1) 먼저 이 브라우저에 저장 (GitHub 발행이 실패해도 글이 사라지지 않도록)
-    try {
-      await savePost(post)
-      await clearDraft(draftKey)
-      dirty.current = false
-      markSaved()
-    } catch {
-      toast('저장 공간이 부족해 저장하지 못했어요. 백업 후 다시 시도해 주세요.', 'error')
-      return
-    }
-    // 2) GitHub 저장소에 커밋 → Actions가 사이트를 다시 배포
-    setPublishing(true)
-    try {
-      const { publishChanges } = await import('../lib/publish.js')
-      await publishChanges({ upserts: [post] })
-      await markSynced([post.id])
-      // 비공개 글을 공개로 전환: 비공개 저장소에서 제거
-      if (wasPrivate) {
-        try {
-          await removePrivatePost(post.id)
-        } catch (e) {
-          toast(`공개로 발행했지만 비공개 저장소에서 지우지 못했어요: ${e.message}`, 'error')
-        }
-      }
-      toast(wasPrivate ? '🌐 공개 게시로 전환했어요! 1~2분 뒤 모든 방문자에게 반영돼요.' : 'GitHub에 발행했어요! 1~2분 뒤 모든 방문자에게 반영돼요.')
-    } catch (e) {
-      console.warn(e)
-      toast(`GitHub 발행 실패: ${e.message} — 이 브라우저에 저장해 두었어요. 목록에서 다시 발행할 수 있어요.`, 'error')
-    } finally {
-      setPublishing(false)
-    }
-    navigate(`/journal/${postId}`)
+    submit(true)
   }
 
   const counts = countChars(editor)
@@ -506,20 +447,19 @@ function EditorPage({ initial, categories }) {
           <Link to={initial ? `/journal/${initial.id}` : '/journal'} className="back-link">
             <Icon name="chevronLeft" size={18} /> <span className="hide-sm">{initial ? '글로 돌아가기' : '연구 일지'}</span>
           </Link>
-          <SaveBadge savedAt={savedAt} saving={saving} privateAt={privateAt} />
-          <VisibilitySwitch isPublic={isPublic} onChange={setIsPublic} disabled={publishing || savingPrivate} />
+          <SaveBadge savedAt={savedAt} saving={saving} />
+          <VisibilitySwitch isPublic={isPublic} onChange={setIsPublic} />
           {isPublic ? (
-            <button className="btn btn-md btn-primary" onClick={publish} disabled={publishing || savingPrivate} title="모든 방문자에게 공개">
-              {publishing ? '발행 중…' : publishLabel}
+            <button className="btn btn-md btn-primary" onClick={publish} title="모든 방문자에게 공개">
+              {publishLabel}
             </button>
           ) : (
             <button
               className="btn btn-md btn-primary btn-save-private"
               onClick={() => savePrivate()}
-              disabled={publishing || savingPrivate}
               title={onPublic ? '공개 게시를 해제하고 비공개 저장소로 옮기기 (Ctrl+S)' : '비공개 저장소에 저장 (Ctrl+S)'}
             >
-              <Icon name="lock" size={16} strokeWidth={2.2} /> {savingPrivate ? '저장 중…' : '비공개 저장'}
+              <Icon name="lock" size={16} strokeWidth={2.2} /> 비공개 저장
             </button>
           )}
         </div>
