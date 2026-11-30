@@ -155,10 +155,10 @@ const clean = ({ source, syncedAt, private: _p, hasPublic, saveState, ...p }) =>
 const sortPosts = (list) => list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
 
 /**
- * 최신 파일을 읽어 변경분(upserts/removes)만 합친 뒤 커밋. 저장소·파일이 없으면 만들고 진행.
+ * 최신 파일을 읽어 변경분(upserts/removes/removeIf 조건)만 합친 뒤 커밋. 저장소·파일이 없으면 만들고 진행.
  * 다른 기기에서 동시에 저장해 sha가 어긋나면 한 번 다시 읽어 재시도.
  */
-export async function writePrivate(repo, { upserts = [], removes = [] }, message) {
+export async function writePrivate(repo, { upserts = [], removes = [], removeIf }, message) {
   const run = async () => {
     let cur = await readPrivate(repo)
     if (cur.state === 'no-repo') {
@@ -167,7 +167,8 @@ export async function writePrivate(repo, { upserts = [], removes = [] }, message
       if (cur.state === 'no-repo') throw guide(repo, 404)
     }
     await assertPrivateRepo(repo) // 커밋 직전: private 여부 필수 확인
-    const touched = new Set([...removes, ...upserts.map((p) => p.id)])
+    const touched = new Set([...removes, ...upserts.map((p) => p.id), ...(removeIf ? cur.posts.filter(removeIf).map((p) => p.id) : [])])
+    if (removeIf && !touched.size) return cur.posts // 다른 탭·기기에서 이미 지움
     const merged = sortPosts([...cur.posts.filter((p) => !touched.has(p.id)), ...upserts.map(clean)])
     await gh(`${base(repo)}/contents/${PRIVATE_FILE}`, {
       method: 'PUT',

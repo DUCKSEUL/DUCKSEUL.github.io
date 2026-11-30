@@ -2597,3 +2597,85 @@ body.is-img-dragging * {
     left: 16px;
   }
 }
+
+/* ═══ 휴지통 (관리자 전용) ═══ */
+.trash-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--fill);
+  font-size: 0.74rem;
+  line-height: 18px;
+  text-align: center;
+}
+.trash-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--g700);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.trash-notice svg {
+  flex: none;
+  margin-top: 2px;
+}
+.trash-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.trash-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 2px;
+  border-top: 1px solid var(--line);
+}
+.trash-list li:first-child {
+  border-top: 0;
+}
+.trash-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+.trash-body strong {
+  overflow-wrap: anywhere;
+  color: var(--g900);
+}
+.trash-meta {
+  color: var(--g600);
+  font-size: 0.82rem;
+}
+.trash-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+.trash-empty {
+  padding: 28px 0;
+  color: var(--g600);
+  text-align: center;
+}
+.badge.danger {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: var(--red);
+}
+@media (max-width: 560px) {
+  .trash-list li {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .journal-actions {
+    flex-wrap: wrap;
+  }
+}

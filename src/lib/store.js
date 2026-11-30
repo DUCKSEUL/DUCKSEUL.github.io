@@ -10,6 +10,8 @@ import { useSyncExternalStore } from 'react'
 import { get, set } from 'idb-keyval'
 import { POSTS_URL, IMAGE_URL, IMAGE_DIR, REPO } from '../config.js'
 import { onAdminChange, getAdminState, gh } from './admin.js'
+import { toast } from '../components/ui.jsx'
+import { isExpired, TRASH_DAYS } from './trash.js'
 
 const KEY = 'journal-local-v1'
 
@@ -19,6 +21,7 @@ let local = []
 let ready = false
 // 비공개 저장소 상태: off(방문자) | loading | ok | no-repo | no-file | error
 let privatePosts = []
+let trashPosts = [] // 휴지통: 같은 파일(private-posts.json)에 isDeleted: true로 보관
 let privateStatus = { state: 'off' }
 // 저장 대기열(saveQueue.js)에 있는 글 — 커밋이 끝나기 전에도 관리자 화면에는 방금 저장한 내용을 보여 줌
 let queued = []
@@ -50,10 +53,10 @@ function compute() {
   return [...map.values()].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
 }
 
-let snapshot = { posts: compute(), ready, privateStatus }
+let snapshot = { posts: compute(), ready, privateStatus, trash: [] }
 
 function emit() {
-  snapshot = { posts: compute(), ready, privateStatus }
+  snapshot = { posts: compute(), ready, privateStatus, trash: isAdminNow() ? trashPosts : [] }
   listeners.forEach((l) => l())
 }
 
@@ -76,6 +79,22 @@ export async function privateReady() {
 const privateApi = () => import('./privateNotes.js')
 let privateLoadSeq = 0
 
+/** 비공개 저장소 파일 내용 → 글과 휴지통으로 나눠 담기 */
+function setPrivate(all) {
+  privatePosts = all.filter((p) => p.isDeleted !== true)
+  trashPosts = all.filter((p) => p.isDeleted === true).sort((a, b) => (b.deletedAt || '').localeCompare(a.deletedAt || ''))
+}
+
+/** 비공개 저장소에 커밋하고 화면 상태를 커밋된 내용으로 맞춤 */
+async function commitPrivate(changes, message) {
+  const { writePrivate, privateRepo } = await privateApi()
+  const repo = privateRepo(getAdminState().user?.login)
+  const all = await writePrivate(repo, changes, message)
+  if (!isAdminNow()) return
+  setPrivate(all)
+  privateStatus = { state: 'ok', repo, count: privatePosts.length, loadedAt: Date.now() }
+}
+
 export async function refreshPrivate() {
   const { status, user } = getAdminState()
   if (status !== 'admin') return
@@ -87,8 +106,8 @@ export async function refreshPrivate() {
   try {
     const res = await readPrivate(repo)
     if (seq !== privateLoadSeq || !isAdminNow()) return
-    privatePosts = res.posts
-    privateStatus = { state: res.state, repo, count: res.posts.length, loadedAt: Date.now() }
+    setPrivate(res.posts)
+    privateStatus = { state: res.state, repo, count: privatePosts.length, loadedAt: Date.now() }
     if (res.state !== 'no-repo') {
       try {
         await assertPrivateRepo(repo)
@@ -99,10 +118,11 @@ export async function refreshPrivate() {
     }
   } catch (e) {
     if (seq !== privateLoadSeq || !isAdminNow()) return
-    privatePosts = []
+    setPrivate([])
     privateStatus = { state: 'error', repo, error: e.message }
   }
   emit()
+  if (privateStatus.state === 'ok') purgeExpired()
 }
 
 let lastAdmin = isAdminNow()
@@ -114,7 +134,7 @@ onAdminChange(() => {
   else {
     // 로그아웃: 메모리의 비공개 글을 즉시 비움
     privateLoadSeq++
-    privatePosts = []
+    setPrivate([])
     privateStatus = { state: 'off' }
   }
   emit()
@@ -174,7 +194,7 @@ async function inlineSiteImages(html = '', strict = false) {
       return { mime, b64: await readRepoImage(name) }
     } catch (e) {
       // 공개본을 내리는 중이면 사진을 잃지 않게 중단 · 이미 비공개인 글은 저장 자체는 계속
-      if (strict) throw new Error(`사진 ${name}을 읽지 못해 비공개 전환을 멈췄어요 (${e.message}).`)
+      if (strict) throw new Error(`사진 ${name}을 읽지 못해 작업을 멈췄어요 (${e.message}).`)
       console.warn('[journal] 사진을 찾지 못해 주소를 그대로 둡니다:', name, e)
       return null
     }
@@ -191,14 +211,10 @@ async function inlineSiteImages(html = '', strict = false) {
  * @returns {{ unpublished: boolean }}
  */
 export async function savePrivatePost(post, { unpublish = false, force = false } = {}) {
-  const { user } = getAdminState()
   if (!isAdminNow()) throw new Error('관리자 로그인이 필요해요.')
-  const { writePrivate, privateRepo } = await privateApi()
-  const repo = privateRepo(user?.login)
   const rec = clean({ ...post, isPublic: false, draft: true, html: await inlineSiteImages(post.html, unpublish && (force || isPubliclyListed(post.id))) })
   const wasRemote = unpublish && (force || isPubliclyListed(rec.id)) // 로컬 기록을 지우기 전에 판단
-  privatePosts = await writePrivate(repo, { upserts: [rec] }, `private: 「${rec.title}」 저장`)
-  privateStatus = { state: 'ok', repo, count: privatePosts.length, loadedAt: Date.now() }
+  await commitPrivate({ upserts: [rec] }, `private: 「${rec.title}」 저장`)
   dropLocal(rec.id)
   let unpublished = false
   let unpublishError = null
@@ -218,19 +234,61 @@ export async function savePrivatePost(post, { unpublish = false, force = false }
   return { unpublished, unpublishError }
 }
 
-/** 비공개 저장소에서 글 제거 (삭제 또는 공개로 전환 후) */
+/** 비공개 저장소에서 글 제거 (공개로 전환한 뒤의 비공개본 · 휴지통 영구 삭제) */
 export async function removePrivatePost(id) {
-  if (!privatePosts.some((p) => p.id === id)) return
-  const { user } = getAdminState()
-  const { writePrivate, privateRepo } = await privateApi()
-  const repo = privateRepo(user?.login)
-  const title = privatePosts.find((p) => p.id === id)?.title || id
-  privatePosts = await writePrivate(repo, { removes: [id] }, `private: 「${title}」 제거`)
-  privateStatus = { state: 'ok', repo, count: privatePosts.length, loadedAt: Date.now() }
+  const rec = [...privatePosts, ...trashPosts].find((p) => p.id === id)
+  if (!rec) return
+  await commitPrivate({ removes: [id] }, `private: 「${rec.title || id}」 ${rec.isDeleted ? '영구 삭제' : '제거'}`)
   emit()
 }
 
-export const isPrivatePost = (id) => privatePosts.some((p) => p.id === id)
+// ── 휴지통 (관리자 전용) ─────────────────────────
+// 삭제한 글도 공개 저장소가 아닌 비공개 저장소에 두므로 방문자에게는 어떤 정보도 가지 않음
+
+/** 글을 휴지통에 담음 (공개본·로컬 기록을 지우는 일은 호출한 쪽에서 이어서 함) */
+export async function moveToTrash(post) {
+  if (!isAdminNow()) throw new Error('관리자 로그인이 필요해요.')
+  const rec = clean({
+    ...post,
+    html: await inlineSiteImages(post.html, isOnRemote(post.id)), // 공개본을 내리면 사진 파일도 지워지므로 글 안에 담아 둠
+    wasPublic: isPublicPost(post) && !post.draft,
+    isPublic: false,
+    draft: true,
+    isDeleted: true,
+    deletedAt: new Date().toISOString(),
+  })
+  await commitPrivate({ upserts: [rec] }, `private: 「${rec.title}」 휴지통으로 이동`)
+  emit()
+}
+
+/** 휴지통 → 비공개 글로 복원 (공개였던 글도 실수로 공개되지 않게 비공개로) */
+export async function restoreFromTrash(id) {
+  const found = trashPosts.find((p) => p.id === id)
+  if (!found) return
+  const { isDeleted, deletedAt, wasPublic, ...rec } = found // eslint-disable-line no-unused-vars
+  await commitPrivate({ upserts: [rec] }, `private: 「${rec.title}」 휴지통에서 복원`)
+  emit()
+}
+
+/** 보관 기간이 지난 글 영구 삭제 — 관리자가 비공개 글을 불러올 때와 휴지통을 열 때 실행 */
+let purging = false
+export async function purgeExpired() {
+  const ids = trashPosts.filter((p) => isExpired(p)).map((p) => p.id)
+  if (purging || !ids.length || !isAdminNow()) return
+  purging = true
+  try {
+    // 커밋 직전의 최신 파일에서 다시 판정 → 그 사이 다른 기기에서 복원한 글은 지우지 않음
+    await commitPrivate({ removeIf: (p) => isExpired(p) }, `private: 보관 기간(${TRASH_DAYS}일)이 만료된 글 ${ids.length}건 영구 삭제`)
+    emit()
+    const left = new Set([...privatePosts, ...trashPosts].map((p) => p.id))
+    const n = ids.filter((id) => !left.has(id)).length
+    if (n) toast(`보관 기간(${TRASH_DAYS}일)이 만료된 연구 일지 ${n}건이 영구 삭제되었습니다.`)
+  } catch (e) {
+    console.warn('[trash] 만료된 글을 지우지 못했어요. 다음에 불러올 때 다시 시도합니다:', e)
+  } finally {
+    purging = false
+  }
+}
 
 /** 이 브라우저(IndexedDB)에만 있는 예전 방식의 '나만 보기' 글 */
 export function getLocalDrafts() {
@@ -241,11 +299,7 @@ export function getLocalDrafts() {
 export async function migrateLocalDrafts() {
   const list = getLocalDrafts()
   if (!list.length) return 0
-  const { user } = getAdminState()
-  const { writePrivate, privateRepo } = await privateApi()
-  const repo = privateRepo(user?.login)
-  privatePosts = await writePrivate(repo, { upserts: await Promise.all(list.map(async (p) => clean({ ...p, isPublic: false, draft: true, html: await inlineSiteImages(p.html) }))) }, `private: 이 브라우저의 나만 보기 글 ${list.length}개 이전`)
-  privateStatus = { state: 'ok', repo, count: privatePosts.length, loadedAt: Date.now() }
+  await commitPrivate({ upserts: await Promise.all(list.map(async (p) => clean({ ...p, isPublic: false, draft: true, html: await inlineSiteImages(p.html) }))) }, `private: 이 브라우저의 나만 보기 글 ${list.length}개 이전`)
   for (const p of list) dropLocal(p.id)
   emit()
   await persist().catch(() => {})

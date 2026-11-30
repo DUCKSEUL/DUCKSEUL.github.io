@@ -4,6 +4,7 @@ import { Icon, toast, useDocumentTitle } from '../components/ui.jsx'
 import PostListItem from '../components/PostListItem.jsx'
 import Modal from '../components/Modal.jsx'
 import BackToTop from '../components/BackToTop.jsx'
+import TrashModal from '../components/TrashModal.jsx'
 import PrivateRepoPanel from '../components/PrivateRepoPanel.jsx'
 import { usePosts, importPosts, getPendingChanges, markSynced, removePrivatePost, postText, sortForList } from '../lib/store.js'
 import { removePost, deleteMessage } from '../lib/removePost.js'
@@ -58,9 +59,10 @@ const io = () => import('../lib/exportImport.js')
 
 export default function JournalList() {
   useDocumentTitle(`연구 일지 · ${profile.name}`)
-  const { posts } = usePosts()
+  const { posts, trash } = usePosts()
   const [params, setParams] = useSearchParams()
   const cat = params.get('category') || ALL
+  const [trashOpen, setTrashOpen] = useState(false)
   const [backupOpen, setBackupOpen] = useState(false)
   const fileRef = useRef(null)
   const { isAdmin } = useAdmin()
@@ -142,6 +144,9 @@ export default function JournalList() {
           </div>
           {isAdmin && (
             <div className="journal-actions">
+              <button className="btn btn-md btn-ghost trash-btn" onClick={() => setTrashOpen(true)} aria-label={`휴지통 ${trash.length}개`}>
+                <Icon name="trash" size={18} /> 휴지통 {trash.length > 0 && <span className="trash-count">{trash.length}</span>}
+              </button>
               <button className="btn btn-md btn-ghost" onClick={() => setBackupOpen(true)}>
                 <Icon name="download" size={18} /> 백업 · 불러오기
               </button>
@@ -223,6 +228,7 @@ export default function JournalList() {
       </div>
 
       <BackToTop />
+      <TrashModal open={isAdmin && trashOpen} onClose={() => setTrashOpen(false)} />
       <Modal
         open={isAdmin && !!toDelete}
         title="이 글을 삭제할까요?"
@@ -242,7 +248,7 @@ export default function JournalList() {
                 removePost(target)
               }}
             >
-              삭제
+              휴지통으로 이동
             </button>
           </>
         }

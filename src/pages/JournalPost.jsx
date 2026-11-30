@@ -338,7 +338,7 @@ export default function JournalPost() {
                 await removePost(target)
               }}
             >
-              {deleting ? '삭제 중…' : '삭제'}
+              {deleting ? '옮기는 중…' : '휴지통으로 이동'}
             </button>
           </>
         }
