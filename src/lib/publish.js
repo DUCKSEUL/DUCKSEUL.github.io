@@ -100,6 +100,11 @@ export function publishFiles(files, message) {
   return withRetry(() => commit(async () => ({ tree, result: {} }), message))
 }
 
+/** 지금 공개 저장소에 있는 글 id (커밋이 실제로 반영됐는지 확인용) */
+export async function publishedIdsNow() {
+  return new Set((await readPosts(REPO.branch)).map((p) => p.id))
+}
+
 async function attempt({ upserts, deletes, message }) {
   return commit(async (head) => {
     // 2. 저장소의 현재 posts.json에 변경분만 합침 (다른 기기에서 발행한 글을 덮어쓰지 않도록)

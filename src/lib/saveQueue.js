@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react'
 import { get, update } from 'idb-keyval'
 import { toast } from '../components/ui.jsx'
 import { onAdminChange, getAdminState } from './admin.js'
-import { setQueuedPosts, savedUpdatedAt, privateReady, cleanPost } from './store.js'
+import { setQueuedPosts, savedUpdatedAt, privateReady, cleanPost, restoreIdle } from './store.js'
 import { makePublic, makePrivate } from './visibility.js'
 
 const KEY = 'journal-save-queue-v1'
@@ -102,6 +102,7 @@ async function run(job) {
   const latest = () => jobs.get(job.id) === job
   try {
     await privateReady()
+    await restoreIdle(job.id) // 휴지통에서 복원 중인 글이면 복원이 끝난 뒤에 저장 (새 내용이 복원본에 덮이지 않도록)
     if (job.isPublic) await makePublic(job.post)
     else await makePrivate(job.post, { force: job.maybePublic })
     await forget(job)
@@ -154,7 +155,12 @@ export async function discardSave(id) {
   await forget(job)
 }
 
-/** 글 삭제 전: 대기 중인 저장은 취소하고, 진행 중이면 끝날 때까지 기다림 */
+/** 이 글의 저장이 (있다면) 끝날 때까지 기다림 */
+export async function saveIdle(id) {
+  while (['waiting', 'running'].includes(jobs.get(id)?.state)) await new Promise((r) => setTimeout(r, 150))
+}
+
+/** 글 삭제 후: 대기 중인 저장은 취소하고, 진행 중이면 끝날 때까지 기다림 */
 export async function settleSave(id) {
   while (jobs.get(id)?.state === 'running') await current
   await discardSave(id)

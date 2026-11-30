@@ -168,7 +168,7 @@ export async function writePrivate(repo, { upserts = [], removes = [], removeIf 
     }
     await assertPrivateRepo(repo) // 커밋 직전: private 여부 필수 확인
     const touched = new Set([...removes, ...upserts.map((p) => p.id), ...(removeIf ? cur.posts.filter(removeIf).map((p) => p.id) : [])])
-    if (removeIf && !touched.size) return cur.posts // 다른 탭·기기에서 이미 지움
+    if (!upserts.length && !cur.posts.some((p) => touched.has(p.id))) return cur.posts // 지울 글이 이미 없음 (다른 탭·기기에서 지움)
     const merged = sortPosts([...cur.posts.filter((p) => !touched.has(p.id)), ...upserts.map(clean)])
     await gh(`${base(repo)}/contents/${PRIVATE_FILE}`, {
       method: 'PUT',

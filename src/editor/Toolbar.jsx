@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/ui.jsx'
 import { BLOCK_TYPES, blockTypeInfo, DEFAULT_LINE_HEIGHT, DIVIDERS, FONT_SIZES, LINE_HEIGHTS, insertDividerKeepAlign } from './extensions.js'
-import { describeFormat } from './formatPainter.js'
 
 const COLORS = [
   '#000000', '#333d4b', '#6b7684', '#b0b8c1', '#ffffff',
@@ -201,34 +200,7 @@ export function insertDivider(editor, variant) {
   insertDividerKeepAlign(editor, variant)
 }
 
-/** 서식 복사 버튼 — 복사해 둔 서식이 있으면 문단 유형을 이름표로 보여 줌 (누르면 붙여넣기, ×는 비우기) */
-function FormatPainterButton({ copied, onCopy, onPaste, onClear }) {
-  const label = copied ? `서식 붙여넣기 (Alt+V) — 복사된 서식: ${describeFormat(copied)}` : '서식 복사 (Alt+C)'
-  return (
-    <>
-      <button
-        type="button"
-        className={`tb-btn tb-painter ${copied ? 'is-active' : ''}`}
-        onMouseDown={keep}
-        onClick={copied ? onPaste : onCopy}
-        title={label}
-        aria-label={label}
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M4 3.5h13v5H4zM17 6h3v5.5h-8V15M10.5 15h3v6h-3z" />
-        </svg>
-        {copied && <span className="tb-painter-label">{blockTypeInfo(copied.blockType).label}</span>}
-      </button>
-      {copied && (
-        <button type="button" className="tb-btn tb-painter-x" onMouseDown={keep} onClick={onClear} title="복사한 서식 비우기" aria-label="복사한 서식 비우기">
-          <Icon name="close" size={13} />
-        </button>
-      )}
-    </>
-  )
-}
-
-export default function Toolbar({ editor, painter, onMath, onLink, onImage }) {
+export default function Toolbar({ editor, onMath, onLink, onImage }) {
   if (!editor) return null
   const c = () => editor.chain().focus()
   const ts = editor.getAttributes('textStyle')
@@ -242,7 +214,6 @@ export default function Toolbar({ editor, painter, onMath, onLink, onImage }) {
       <div className="tb-group">
         <Btn icon="undo" label="실행 취소" shortcut="Ctrl+Z" onClick={() => c().undo().run()} disabled={!editor.can().undo()} />
         <Btn icon="redo" label="다시 실행" shortcut="Ctrl+Y" onClick={() => c().redo().run()} disabled={!editor.can().redo()} />
-        <FormatPainterButton {...painter} />
       </div>
 
       <div className="tb-group">

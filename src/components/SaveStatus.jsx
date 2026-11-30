@@ -1,13 +1,21 @@
 // 화면 왼쪽 아래: 뒤에서 진행 중인 글 저장·발행 상태 (관리자 전용)
 import { useAdmin } from '../lib/admin.js'
+import { useTrashSync } from '../lib/trashQueue.js'
 import { useSaveQueue, retrySave, discardSave } from '../lib/saveQueue.js'
 
 export default function SaveStatus() {
   const { isAdmin } = useAdmin()
   const jobs = useSaveQueue()
-  if (!isAdmin || !jobs.length) return null
+  const sync = useTrashSync()
+  if (!isAdmin || (!jobs.length && sync === 'idle')) return null
   return (
     <div className="save-status-host" role="status" aria-live="polite">
+      {sync !== 'idle' && (
+        <div className="sync-pill">
+          {sync === 'saving' ? <span className="save-spin" aria-hidden /> : <span aria-hidden>✓</span>}
+          {sync === 'saving' ? '저장 중...' : '저장됨'}
+        </div>
+      )}
       {jobs.map((j) => {
         const stuck = j.state === 'failed' || j.state === 'interrupted'
         return (

@@ -21,6 +21,8 @@ let local = []
 let ready = false
 // 비공개 저장소 상태: off(방문자) | loading | ok | no-repo | no-file | error
 let privatePosts = []
+// 휴지통 이동·복원·영구 삭제 중 아직 커밋이 끝나지 않은 작업 (trashQueue.js) — 화면에는 끝난 것처럼 먼저 반영
+let trashOps = []
 let trashPosts = [] // 휴지통: 같은 파일(private-posts.json)에 isDeleted: true로 보관
 let privateStatus = { state: 'off' }
 // 저장 대기열(saveQueue.js)에 있는 글 — 커밋이 끝나기 전에도 관리자 화면에는 방금 저장한 내용을 보여 줌
@@ -31,6 +33,9 @@ const listeners = new Set()
 export const isPublicPost = (p) => p?.isPublic !== false
 
 const isAdminNow = () => getAdminState().status === 'admin'
+
+const asPrivate = (p) => ({ ...p, isPublic: false, draft: true, private: true, source: 'private', hasPublic: publishedIds.has(p.id) })
+const byDeletedAt = (a, b) => (b.deletedAt || '').localeCompare(a.deletedAt || '')
 
 function compute() {
   const map = new Map()
@@ -48,21 +53,41 @@ function compute() {
     else map.set(p.id, { ...p, source: publishedIds.has(p.id) ? 'modified' : 'local' })
   }
   // 비공개 저장소의 글이 우선 (공개본이 배포에서 빠지기 전까지도 비공개로 보이도록)
-  for (const p of privatePosts) map.set(p.id, { ...p, isPublic: false, draft: true, private: true, source: 'private', hasPublic: publishedIds.has(p.id) })
+  for (const p of privatePosts) map.set(p.id, asPrivate(p))
+  for (const op of trashOps) if (op.final === 'live') map.set(op.id, asPrivate(op.rec))
   for (const p of queued) map.set(p.id, { ...p, hasPublic: publishedIds.has(p.id) })
+  for (const op of trashOps) if (op.final !== 'live') map.delete(op.id)
   return [...map.values()].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+}
+
+/** 휴지통 목록: 저장소 상태 + 진행 중인 작업 */
+function computeTrash() {
+  if (!isAdminNow()) return []
+  const touched = new Set(trashOps.map((op) => op.id))
+  const added = trashOps.filter((op) => op.final === 'trash').map((op) => ({ ...op.rec, isDeleted: true, deletedAt: op.deletedAt }))
+  return [...trashPosts.filter((p) => !touched.has(p.id)), ...added].sort(byDeletedAt)
 }
 
 let snapshot = { posts: compute(), ready, privateStatus, trash: [] }
 
 function emit() {
-  snapshot = { posts: compute(), ready, privateStatus, trash: isAdminNow() ? trashPosts : [] }
+  snapshot = { posts: compute(), ready, privateStatus, trash: computeTrash() }
   listeners.forEach((l) => l())
+}
+
+export function setTrashOps(list) {
+  trashOps = list
+  emit()
 }
 
 export function setQueuedPosts(list) {
   queued = list
   emit()
+}
+
+/** 이 글의 휴지통 복원이 (진행 중이면) 끝날 때까지 기다림 */
+export async function restoreIdle(id) {
+  while (trashOps.some((op) => op.id === id && op.final === 'live')) await new Promise((r) => setTimeout(r, 150))
 }
 
 /** 저장소(공개·로컬·비공개)에 있는 이 글의 가장 최근 수정 시각 */
@@ -82,15 +107,18 @@ let privateLoadSeq = 0
 /** 비공개 저장소 파일 내용 → 글과 휴지통으로 나눠 담기 */
 function setPrivate(all) {
   privatePosts = all.filter((p) => p.isDeleted !== true)
-  trashPosts = all.filter((p) => p.isDeleted === true).sort((a, b) => (b.deletedAt || '').localeCompare(a.deletedAt || ''))
+  trashPosts = all.filter((p) => p.isDeleted === true)
 }
 
 /** 비공개 저장소에 커밋하고 화면 상태를 커밋된 내용으로 맞춤 */
-async function commitPrivate(changes, message) {
+export async function commitPrivate(changes, message) {
   const { writePrivate, privateRepo } = await privateApi()
   const repo = privateRepo(getAdminState().user?.login)
-  const all = await writePrivate(repo, changes, message)
+  const write = () => writePrivate(repo, changes, message)
+  // 글 저장·휴지통·다른 탭이 같은 파일을 동시에 커밋하지 않도록 한 줄로 세움
+  const all = await (navigator.locks ? navigator.locks.request('journal-private-write', write) : write())
   if (!isAdminNow()) return
+  privateLoadSeq++ // 커밋 전에 읽기 시작한 목록이 뒤늦게 도착해 옛 상태로 덮어쓰지 않도록
   setPrivate(all)
   privateStatus = { state: 'ok', repo, count: privatePosts.length, loadedAt: Date.now() }
 }
@@ -177,7 +205,7 @@ async function readRepoImage(name) {
  * 공개를 해제하면 공개 저장소의 사진 파일도 함께 삭제되므로, 먼저 담아 두지 않으면 비공개 글의 사진이 깨짐.
  * 하나라도 못 읽으면 예외 → 전환을 멈춰 사진을 잃지 않게 함.
  */
-async function inlineSiteImages(html = '', strict = false) {
+export async function inlineSiteImages(html = '', strict = false) {
   const prefix = `src="${IMAGE_URL}/`
   const names = new Set(html.split(prefix).slice(1).map((s) => s.slice(0, s.indexOf('"'))))
   const load = async (name) => {
@@ -245,29 +273,24 @@ export async function removePrivatePost(id) {
 // ── 휴지통 (관리자 전용) ─────────────────────────
 // 삭제한 글도 공개 저장소가 아닌 비공개 저장소에 두므로 방문자에게는 어떤 정보도 가지 않음
 
-/** 글을 휴지통에 담음 (공개본·로컬 기록을 지우는 일은 호출한 쪽에서 이어서 함) */
-export async function moveToTrash(post) {
-  if (!isAdminNow()) throw new Error('관리자 로그인이 필요해요.')
-  const rec = clean({
-    ...post,
-    html: await inlineSiteImages(post.html, isOnRemote(post.id)), // 공개본을 내리면 사진 파일도 지워지므로 글 안에 담아 둠
-    wasPublic: isPublicPost(post) && !post.draft,
-    isPublic: false,
-    draft: true,
-    isDeleted: true,
-    deletedAt: new Date().toISOString(),
-  })
-  await commitPrivate({ upserts: [rec] }, `private: 「${rec.title}」 휴지통으로 이동`)
+export const getPrivateRecord = (id) => privatePosts.find((p) => p.id === id)
+export const getTrashRecord = (id) => trashPosts.find((p) => p.id === id)
+
+/** 공개본을 내린 글: 이 브라우저의 기록을 '삭제됨 · 배포 대기'로 바꿈 */
+export async function applyUnpublished(ids) {
+  if (!ids.length) return
+  local = local.filter((p) => !ids.includes(p.id))
+  for (const id of ids) local.push({ id, deleted: true, remote: true, updatedAt: new Date().toISOString(), syncedAt: Date.now() })
   emit()
+  await persist().catch(() => {})
 }
 
-/** 휴지통 → 비공개 글로 복원 (공개였던 글도 실수로 공개되지 않게 비공개로) */
-export async function restoreFromTrash(id) {
-  const found = trashPosts.find((p) => p.id === id)
-  if (!found) return
-  const { isDeleted, deletedAt, wasPublic, ...rec } = found // eslint-disable-line no-unused-vars
-  await commitPrivate({ upserts: [rec] }, `private: 「${rec.title}」 휴지통에서 복원`)
+/** 휴지통으로 옮긴 글의 이 브라우저 기록 정리 (삭제 표시는 남김) */
+export async function dropLocalPosts(ids) {
+  if (!local.some((p) => ids.includes(p.id) && !p.deleted)) return
+  ids.forEach(dropLocal)
   emit()
+  await persist().catch(() => {})
 }
 
 /** 보관 기간이 지난 글 영구 삭제 — 관리자가 비공개 글을 불러올 때와 휴지통을 열 때 실행 */

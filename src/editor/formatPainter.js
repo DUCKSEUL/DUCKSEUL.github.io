@@ -1,7 +1,7 @@
-// 서식 복사 (Alt+C / ⌥C) · 서식 붙여넣기 (Alt+V / ⌥V)
+// 한글(HWP) 방식 서식 복사 (Alt+C / ⌥C) — 커서만 있으면 복사, 드래그 선택이 있으면 복사해 둔 서식을 덮어쓰기
 // - 복사: 커서가 있는 줄(드래그 선택이면 시작 줄)의 문단 유형(본문 · 소제목 1~3) + 정렬 + 글자 서식
 //   (크기 · 굵게 · 기울임 · 밑줄 · 취소선 · 글자색 · 배경색 / 글꼴은 전역 통일 — Pretendard)
-// - 붙여넣기: 커서만 있으면 그 줄 전체, 선택이 있으면 선택한 줄들에 문단 유형까지 한 번에 적용
+// - 적용: 선택한 줄들에 문단 유형까지 한 번에 적용
 //   원본에서 꺼져 있던 속성(굵게 아님 · 배경 없음 등)도 그대로 덮어써서 기존 서식을 해제 → 원본 100% 복제
 // 적용은 기존 툴바와 같은 노드·마크라 뷰어·다크 모드·네이버 복사에서도 그대로 유지
 import { closeHistory } from '@tiptap/pm/history'
@@ -100,31 +100,25 @@ function formatMarks(schema, f) {
 }
 
 /**
- * 커서가 있는 줄 · 선택한 줄들에 문단 유형 + 정렬 + 글자 서식을 적용
- * - 한 트랜잭션이라 Ctrl+Z 한 번에 되돌려지고, 커서·선택은 그대로 유지
- * - 글자 서식: 커서만 있거나 문단 유형이 바뀌는 줄은 줄 전체, 유형이 같으면 선택한 글자만
+ * 선택한 줄들에 문단 유형 + 정렬 + 글자 서식을 적용
+ * - 한 트랜잭션이라 Ctrl+Z 한 번에 되돌려지고, 선택은 그대로 유지
+ * - 글자 서식: 문단 유형이 바뀌는 줄은 줄 전체, 유형이 같으면 선택한 글자만
  * @returns {boolean} 적용할 수 있는 줄이 있었는지
  */
 export function applyFormat(editor, f) {
   const { state, view } = editor
   const { schema, selection, doc } = state
-  const { empty } = selection
 
-  // 대상 줄 모으기 (드래그 선택에서는 빈 줄 · 사진만 있는 줄은 건너뜀)
+  // 대상 줄 모으기 (빈 줄 · 사진만 있는 줄은 건너뜀)
   const lines = new Map()
-  if (empty) {
-    const { $from } = selection
-    if (isLine($from.parent)) lines.set($from.before(), { node: $from.parent, from: $from.start(), to: $from.end() })
-  } else {
-    for (const { $from, $to } of selection.ranges) {
-      doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
-        if (!isLine(node)) return
-        const from = Math.max($from.pos, pos + 1)
-        const to = Math.min($to.pos, pos + 1 + node.content.size)
-        if (from < to && hasContent(node)) lines.set(pos, { node, from, to })
-        return false
-      })
-    }
+  for (const { $from, $to } of selection.ranges) {
+    doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
+      if (!isLine(node)) return
+      const from = Math.max($from.pos, pos + 1)
+      const to = Math.min($to.pos, pos + 1 + node.content.size)
+      if (from < to && hasContent(node)) lines.set(pos, { node, from, to })
+      return false
+    })
   }
   if (!lines.size) return false
 
@@ -137,7 +131,6 @@ export function applyFormat(editor, f) {
   const inlineOnly = isHeading ? { ...f, fontSize: f.fontSize || info.size, bold: true } : f
 
   const { tr } = state
-  let stored = null
   // 문단 유형 변경 · 마크는 문서 길이를 바꾸지 않으므로 위치를 그대로 쓸 수 있음
   for (const [pos, { node, from, to }] of lines) {
     const same = blockTypeOf(node) === info.value
@@ -146,16 +139,11 @@ export function applyFormat(editor, f) {
     const attrs = { ...node.attrs, textAlign: f.textAlign }
     if (allowed) tr.setNodeMarkup(pos, type, { ...attrs, ...typeAttrs })
     else tr.setNodeMarkup(pos, undefined, attrs)
-    const whole = empty || !same
-    const a = whole ? pos + 1 : from
-    const b = whole ? pos + 1 + node.content.size : to
-    const marks = formatMarks(schema, allowed ? f : inlineOnly)
-    if (a < b) {
-      managed.forEach((m) => tr.removeMark(a, b, m))
-      marks.forEach((m) => tr.addMark(a, b, m))
-    } else stored = marks
+    const a = same ? from : pos + 1
+    const b = same ? to : pos + 1 + node.content.size
+    managed.forEach((m) => tr.removeMark(a, b, m))
+    formatMarks(schema, allowed ? f : inlineOnly).forEach((m) => tr.addMark(a, b, m))
   }
-  if (stored) tr.setStoredMarks(stored) // 빈 줄: 이어서 입력할 글자의 서식
   view.dispatch(closeHistory(tr))
   view.focus()
   return true

@@ -62,7 +62,6 @@ export default function JournalPost() {
   const [lightbox, setLightbox] = useState(null)
   const [copying, setCopying] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
-  const [deleting, setDeleting] = useState(false)
   const { isAdmin, status } = useAdmin()
   const [toc, setToc] = useState([])
   const [active, setActive] = useState(null)
@@ -330,15 +329,12 @@ export default function JournalPost() {
             </button>
             <button
               className="btn btn-md btn-danger"
-              disabled={deleting}
-              onClick={async () => {
-                setDeleting(true)
-                const target = post
+              onClick={() => {
                 navigate('/journal')
-                await removePost(target)
+                removePost(post)
               }}
             >
-              {deleting ? '옮기는 중…' : '휴지통으로 이동'}
+              휴지통으로 이동
             </button>
           </>
         }
