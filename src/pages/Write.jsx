@@ -11,7 +11,8 @@ import TableToolbar from '../editor/TableToolbar.jsx'
 import DividerPopover from '../editor/DividerPopover.jsx'
 import Modal from '../components/Modal.jsx'
 import { Icon, toast, useDocumentTitle } from '../components/ui.jsx'
-import { usePosts, savePost, newId, markSynced, savePrivatePost, removePrivatePost, isPubliclyListed } from '../lib/store.js'
+import VisibilitySwitch from '../components/VisibilitySwitch.jsx'
+import { usePosts, savePost, newId, markSynced, savePrivatePost, removePrivatePost, isPubliclyListed, isPublicPost } from '../lib/store.js'
 import { useAdmin } from '../lib/admin.js'
 import AdminOnly from '../components/AdminOnly.jsx'
 import { saveDraft, loadDraft, clearDraft, relativeTime } from '../lib/drafts.js'
@@ -54,12 +55,12 @@ function sanitizeSvgImages(editor) {
 
 export default function Write() {
   const { id } = useParams()
-  const { posts, ready } = usePosts()
+  const { posts, ready, privateStatus } = usePosts()
   const { status, isAdmin } = useAdmin()
   if (status === 'checking' || (id && !ready)) return <div className="page" />
   if (!isAdmin) return <AdminOnly />
   const existing = id ? posts.find((p) => p.id === id) : null
-  if (id && !existing) return <NotFound />
+  if (id && !existing) return privateStatus.state === 'loading' || privateStatus.state === 'off' ? <div className="page" /> : <NotFound />
   return <EditorPage key={id || 'new'} initial={existing} categories={[...new Set(posts.map((p) => p.category).filter(Boolean))]} />
 }
 
@@ -107,11 +108,10 @@ function EditorPage({ initial, categories }) {
   const [publishing, setPublishing] = useState(false)
   const [privateAt, setPrivateAt] = useState(null)
   const [savingPrivate, setSavingPrivate] = useState(false)
-  // 공개 저장소에 올라가 있는 글을 비공개로 저장하려 할 때 선택 창
-  const [convert, setConvert] = useState(null)
   const wasPrivate = initial?.source === 'private'
   const onPublic = !!initial && isPubliclyListed(initial.id)
-  const visibility = wasPrivate || (initial?.draft && !onPublic) || !initial ? 'private' : 'public'
+  // 공개 설정 (새 글 기본값: 공개) — 저장 버튼을 눌러야 실제로 반영됨
+  const [isPublic, setIsPublic] = useState(!(wasPrivate || (initial && !isPublicPost(initial)) || (initial?.draft && !onPublic)))
   const saveRef = useRef(null)
   const fileRef = useRef(null)
   const editorRef = useRef(null)
@@ -122,7 +122,7 @@ function EditorPage({ initial, categories }) {
   const recoveryRef = useRef(null)
   // 저장/발행하지 않은 변경이 있는지: 본문 변경 여부 + 마지막 저장 시점의 제목·카테고리·태그와 비교
   const docChanged = useRef(false)
-  const baseRef = useRef({ title: initial?.title || '', category: initial?.category || '연구 노트', tags: (initial?.tags || []).join(', ') })
+  const baseRef = useRef({ title: initial?.title || '', category: initial?.category || '연구 노트', tags: (initial?.tags || []).join(', '), isPublic })
   recoveryRef.current = recovery
 
   const extensions = useMemo(() => buildExtensions(), [])
@@ -197,6 +197,7 @@ function EditorPage({ initial, categories }) {
     setTitle(d.title || '')
     setCategory(d.category || '연구 노트')
     setTags(d.tags || '')
+    if (typeof d.isPublic === 'boolean') setIsPublic(d.isPublic)
     setRecovery(null)
     setSavedAt(d.savedAt)
     toast('임시저장된 글을 복구했어요.')
@@ -208,11 +209,11 @@ function EditorPage({ initial, categories }) {
 
   // ── 2초 간격 자동 임시저장 ─────────────
   const latest = useRef({})
-  latest.current = { title, category, tags }
+  latest.current = { title, category, tags, isPublic }
   const isUnsaved = () => {
     const b = baseRef.current
     const l = latest.current
-    return docChanged.current || l.title !== b.title || l.category !== b.category || l.tags !== b.tags
+    return docChanged.current || l.title !== b.title || l.category !== b.category || l.tags !== b.tags || l.isPublic !== b.isPublic
   }
   const markSaved = () => {
     docChanged.current = false
@@ -233,7 +234,7 @@ function EditorPage({ initial, categories }) {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     dirty.current = true
-  }, [title, category, tags])
+  }, [title, category, tags, isPublic])
   useEffect(() => {
     dirty.current = false // 처음 불러온 상태는 저장하지 않음
     const t = setInterval(async () => {
@@ -262,7 +263,7 @@ function EditorPage({ initial, categories }) {
       if (!ed) return
       const mod = e.ctrlKey || e.metaKey
       // Ctrl+E / L / R : 정렬 (브라우저 기본 동작 차단)
-      // Ctrl+S : 나만 보기로 저장 (제목·태그 입력 중에도 동작, 브라우저 '페이지 저장' 차단)
+      // Ctrl+S : 비공개면 비공개 저장, 공개면 임시저장 (제목·태그 입력 중에도 동작, 브라우저 '페이지 저장' 차단)
       if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
         e.preventDefault()
         e.stopPropagation()
@@ -396,18 +397,14 @@ function EditorPage({ initial, categories }) {
     createdAt: createdAt.current,
     updatedAt: new Date().toISOString(),
     draft,
+    isPublic: !draft,
     html: editor.getHTML(),
   })
 
   // 비공개 저장: 관리자 GitHub 계정의 private 저장소(private-posts.json)에 커밋 → 어느 기기에서든 Admin 로그인 시 보임
-  // unpublish: 공개 저장소의 글도 삭제(공개 → 비공개 전환). 공개본이 있는데 선택 전이면 선택 창을 띄움.
-  const savePrivate = async (after, { unpublish } = {}) => {
+  // 공개돼 있던 글이면 공개 저장소에서도 삭제(공개 → 비공개 전환)
+  const savePrivate = async (after) => {
     if (!editorRef.current || publishing || savingPrivate) return
-    if (unpublish === undefined && onPublic) {
-      setConvert({ after })
-      return
-    }
-    setConvert(null)
     const post = buildPost(true)
     const finish = () => {
       dirty.current = false
@@ -418,14 +415,19 @@ function EditorPage({ initial, categories }) {
     }
     setSavingPrivate(true)
     try {
-      const res = await savePrivatePost(post, { unpublish: !!unpublish })
+      const res = await savePrivatePost(post, { unpublish: true })
       await clearDraft(draftKey)
       finish()
-      if (res.unpublishError) toast(`비공개 저장소에는 저장했지만 공개 글 삭제에 실패했어요: ${res.unpublishError}`, 'error')
+      if (res.unpublishError) toast(`비공개 저장소에는 저장했지만 공개 글을 내리지 못했어요. 아직 공개 상태예요: ${res.unpublishError}`, 'error')
       else if (res.unpublished) toast('🔒 비공개로 전환했어요. 공개 저장소에서 삭제했고 1~2분 뒤 사이트에서도 사라져요.')
       else toast('🔒 비공개 저장소에 저장했어요. 다른 기기에서도 Admin 로그인 시 보여요.')
     } catch (e) {
       console.warn(e)
+      // 공개 글의 비공개 전환 실패: 공개 상태가 그대로이므로 편집 화면에 머물러 다시 시도할 수 있게
+      if (onPublic) {
+        toast(`비공개로 전환하지 못했어요. 글은 아직 공개 상태예요: ${e.message}`, 'error')
+        return
+      }
       // 비공개 저장소에 못 올렸으면 글이 사라지지 않도록 이 브라우저에 임시 보관
       try {
         await savePost(post)
@@ -439,6 +441,7 @@ function EditorPage({ initial, categories }) {
       setSavingPrivate(false)
     }
   }
+  const publishLabel = wasPrivate || !onPublic ? '공개 게시' : '수정 발행'
   // 공개 글을 수정하던 중 Ctrl+S: 공개 상태는 그대로 두고 즉시 임시저장만
   const backupNow = async () => {
     const ed = editorRef.current
@@ -447,9 +450,9 @@ function EditorPage({ initial, categories }) {
     await saveDraft(draftKey, { ...latest.current, html: ed.getHTML(), savedAt: ts })
     dirty.current = false
     setSavedAt(ts)
-    toast('임시저장했어요. 공개 글에는 「수정 발행」을 눌러야 반영돼요.')
+    toast(`임시저장했어요. 공개 글에는 「${publishLabel}」을 눌러야 반영돼요.`)
   }
-  saveRef.current = () => (visibility === 'public' ? backupNow() : savePrivate())
+  saveRef.current = () => (isPublic ? backupNow() : savePrivate())
 
   const publish = async () => {
     if (!title.trim()) {
@@ -504,21 +507,21 @@ function EditorPage({ initial, categories }) {
             <Icon name="chevronLeft" size={18} /> <span className="hide-sm">{initial ? '글로 돌아가기' : '연구 일지'}</span>
           </Link>
           <SaveBadge savedAt={savedAt} saving={saving} privateAt={privateAt} />
-          <span className={`vis-pill ${visibility === 'private' ? 'is-private' : 'is-public'}`} title={visibility === 'private' ? '비공개 저장소에만 저장돼요' : '모든 방문자에게 공개된 글이에요'}>
-            {visibility === 'private' ? '🔒 나에게만 보기' : '🌐 공개 글'}
-          </span>
-          <button
-            className="btn btn-md btn-outline btn-private"
-            onClick={() => savePrivate()}
-            disabled={publishing || savingPrivate}
-            title={visibility === 'private' ? '비공개 저장소에 저장 (Ctrl+S)' : '공개를 거두고 비공개 저장소로 옮기기'}
-          >
-            <Icon name="lock" size={16} strokeWidth={2.2} /> {savingPrivate ? '저장 중…' : visibility === 'private' ? '비공개 유지 저장' : '비공개로 전환'}
-            {visibility === 'private' && <span className="hide-sm btn-kbd">Ctrl+S</span>}
-          </button>
-          <button className="btn btn-md btn-primary" onClick={publish} disabled={publishing || savingPrivate} title="모든 방문자에게 공개">
-            {publishing ? '발행 중…' : wasPrivate ? '공개 게시로 전환' : initial && initial.source !== 'local' && !initial.draft ? '수정 발행' : '공개 게시'}
-          </button>
+          <VisibilitySwitch isPublic={isPublic} onChange={setIsPublic} disabled={publishing || savingPrivate} />
+          {isPublic ? (
+            <button className="btn btn-md btn-primary" onClick={publish} disabled={publishing || savingPrivate} title="모든 방문자에게 공개">
+              {publishing ? '발행 중…' : publishLabel}
+            </button>
+          ) : (
+            <button
+              className="btn btn-md btn-primary btn-save-private"
+              onClick={() => savePrivate()}
+              disabled={publishing || savingPrivate}
+              title={onPublic ? '공개 게시를 해제하고 비공개 저장소로 옮기기 (Ctrl+S)' : '비공개 저장소에 저장 (Ctrl+S)'}
+            >
+              <Icon name="lock" size={16} strokeWidth={2.2} /> {savingPrivate ? '저장 중…' : '비공개 저장'}
+            </button>
+          )}
         </div>
         <div className="toolbar-wrap">
           {/* 수식 입력 모드: 툴바가 PowerPoint [수식] 리본으로 바뀌고, 상자를 닫으면 원래 툴바로 */}
@@ -641,7 +644,7 @@ function EditorPage({ initial, categories }) {
             <button className="btn btn-md btn-ghost" onClick={() => blocker.reset?.()}>
               계속 쓰기
             </button>
-            {visibility === 'private' ? (
+            {!isPublic ? (
               <button className="btn btn-md btn-primary" autoFocus onClick={() => savePrivate(() => blocker.proceed?.())}>
                 비공개 저장하고 나가기
               </button>
@@ -663,7 +666,7 @@ function EditorPage({ initial, categories }) {
       >
         <p className="modal-text">
           저장하지 않은 내용이 있어요.{' '}
-          {visibility === 'private' ? (
+          {!isPublic ? (
             <>
               나가기 전에 <strong>🔒 비공개 저장소</strong>에 저장할까요?
             </>
@@ -674,34 +677,6 @@ function EditorPage({ initial, categories }) {
           )}
           <br />
           저장하지 않고 나가면 이번에 쓴 내용은 사라져요.
-        </p>
-      </Modal>
-
-      <Modal
-        open={!!convert}
-        title="공개된 글이에요"
-        onClose={() => setConvert(null)}
-        width={480}
-        footer={
-          <>
-            <button className="btn btn-md btn-ghost" onClick={() => setConvert(null)}>
-              취소
-            </button>
-            <button className="btn btn-md btn-ghost" onClick={() => savePrivate(convert?.after, { unpublish: false })}>
-              공개본은 그대로 두기
-            </button>
-            <button className="btn btn-md btn-primary" autoFocus onClick={() => savePrivate(convert?.after, { unpublish: true })}>
-              🔒 비공개로 전환
-            </button>
-          </>
-        }
-      >
-        <p className="modal-text">
-          이 글은 지금 모든 방문자에게 공개되어 있어요.
-          <br />
-          <strong>비공개로 전환</strong>하면 공개 저장소에서 삭제되고 비공개 저장소로 옮겨져요.
-          <br />
-          <strong>공개본은 그대로 두기</strong>를 고르면 방문자에게는 이전 공개본이 계속 보이고, 지금 내용은 나에게만 보이는 수정본으로 저장돼요.
         </p>
       </Modal>
 

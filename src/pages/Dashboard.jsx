@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon, useDocumentTitle } from '../components/ui.jsx'
-import { usePosts, formatDateTime, postThumb, sortForList } from '../lib/store.js'
+import { usePosts, formatDateTime, isPublicPost, postThumb, sortForList } from '../lib/store.js'
 import { useAdmin } from '../lib/admin.js'
 import { useSiteData } from '../lib/siteData.js'
 import { useEvents, eventsOn } from '../lib/useEvents.js'
@@ -198,7 +198,8 @@ function JournalWidget() {
   const { isAdmin } = useAdmin()
   const { posts } = usePosts()
   // 연구 일지 탭과 같은 정렬(연구 노트는 제목 앞 날짜 코드 최신순) 뒤 앞의 4개
-  const latest = sortForList(posts.filter((p) => !p.draft || p.source === 'modified')).slice(0, 4)
+  // 방문자의 posts에는 공개 글만 들어 있음 · 관리자는 비공개 글도 배지와 함께 표시
+  const latest = sortForList(posts).slice(0, 4)
   return (
     <Widget area="journal" title="최근 연구 일지" icon="book" to="/journal">
       {latest.length ? (
@@ -210,7 +211,10 @@ function JournalWidget() {
                 <Link to={`/journal/${p.id}`}>
                   <div>
                     <span className="w-post-cat">{p.category}</span>
-                    <strong>{p.title}</strong>
+                    <strong>
+                      {p.title}
+                      {!isPublicPost(p) && <em className="lock-badge">🔒 비공개</em>}
+                    </strong>
                     <span className="w-post-date">{formatDateTime(p.createdAt, false)}</span>
                   </div>
                   {thumb && <img src={thumb} alt="" loading="lazy" />}

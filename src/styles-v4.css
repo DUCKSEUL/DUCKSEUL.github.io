@@ -2413,3 +2413,97 @@ body.is-img-dragging * {
   padding: 1px 2px;
   margin-inline: 0;
 }
+
+/* ═══ v30: 공개 / 비공개 전환 ═══ */
+.vis-switch {
+  display: inline-flex;
+  flex: none;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--fill);
+}
+.vis-opt {
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--g500);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.vis-switch.is-sm .vis-opt {
+  padding: 3px 9px;
+  font-size: 0.78rem;
+}
+.vis-opt:hover:not(:disabled) {
+  color: var(--g900);
+}
+.vis-opt[aria-pressed='true'] {
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+  font-weight: 700;
+}
+.vis-opt.is-public[aria-pressed='true'] {
+  color: var(--blue);
+}
+.vis-opt.is-private[aria-pressed='true'] {
+  color: var(--purple);
+}
+.vis-opt:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.vis-opt:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.btn-save-private,
+.btn-save-private:hover:not(:disabled) {
+  background: var(--purple);
+}
+:is(.post-item h3, .w-posts strong) .lock-badge {
+  margin-left: 8px;
+  padding: 1px 8px 1px 6px;
+  font-size: 0.7rem;
+  vertical-align: 0.12em;
+}
+.post-lock {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.post-actions {
+  flex-wrap: wrap;
+}
+.private-notice {
+  text-align: center;
+}
+.private-notice-icon {
+  font-size: 2.6rem;
+  line-height: 1;
+}
+@media (max-width: 640px) {
+  .write-bar-inner {
+    gap: 8px;
+  }
+  .write-bar-inner .vis-opt {
+    padding: 5px 7px;
+    font-size: 0.76rem;
+  }
+  .write-bar-inner .btn {
+    flex: none;
+    padding-inline: 10px;
+    font-size: 0.82rem;
+  }
+  /* 좁은 화면: 저장 상태는 점으로만 */
+  .write-bar-inner .save-badge {
+    flex: none;
+    gap: 0;
+    padding: 8px;
+    font-size: 0;
+  }
+}

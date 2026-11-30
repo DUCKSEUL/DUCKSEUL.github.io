@@ -6,9 +6,11 @@ import { Icon, toast, useDocumentTitle } from '../components/ui.jsx'
 import Lightbox from '../components/Lightbox.jsx'
 import Modal from '../components/Modal.jsx'
 import BackToTop from '../components/BackToTop.jsx'
-import { usePosts, formatDateTime } from '../lib/store.js'
+import VisibilitySwitch from '../components/VisibilitySwitch.jsx'
+import { usePosts, formatDateTime, isPublicPost, isPubliclyListed } from '../lib/store.js'
 import { removePost, deleteMessage } from '../lib/removePost.js'
 import { useAdmin } from '../lib/admin.js'
+import { makePublic, makePrivate } from '../lib/visibility.js'
 import { renderMathIn } from '../lib/math.js'
 import NotFound from './NotFound.jsx'
 
@@ -32,9 +34,28 @@ function TocList({ toc, active, onGo }) {
   )
 }
 
+/** 방문자가 비공개(또는 삭제된) 글 주소로 들어왔을 때 — 공개 데이터에는 비공개 글의 제목·본문·존재 여부가 전혀 없음 */
+function PrivateNotice() {
+  useDocumentTitle('비공개 연구 일지')
+  return (
+    <section className="page not-found">
+      <div className="journal-col private-notice">
+        <span className="private-notice-icon" aria-hidden>
+          🔒
+        </span>
+        <h1 className="page-title">비공개 연구 일지입니다.</h1>
+        <p className="page-sub">작성자가 비공개로 설정했거나 삭제한 글이에요.</p>
+        <Link className="btn btn-lg btn-primary" to="/journal">
+          <Icon name="chevronLeft" size={18} /> 연구 일지 목록으로 돌아가기
+        </Link>
+      </div>
+    </section>
+  )
+}
+
 export default function JournalPost() {
   const { id } = useParams()
-  const { posts, ready } = usePosts()
+  const { posts, ready, privateStatus } = usePosts()
   const navigate = useNavigate()
   const post = posts.find((p) => p.id === id)
   const bodyRef = useRef(null)
@@ -42,7 +63,8 @@ export default function JournalPost() {
   const [copying, setCopying] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const { isAdmin } = useAdmin()
+  const { isAdmin, status } = useAdmin()
+  const [switching, setSwitching] = useState(false)
   const [toc, setToc] = useState([])
   const [active, setActive] = useState(null)
   const [tocOpen, setTocOpen] = useState(false) // 플로팅 목차 카드 펼침
@@ -106,7 +128,31 @@ export default function JournalPost() {
     }
   }, [tocOpen])
 
-  if (!post) return ready ? <NotFound /> : <div className="page" />
+  if (!post) {
+    if (!ready || status === 'checking') return <div className="page" />
+    if (!isAdmin) return <PrivateNotice />
+    // 관리자: 비공개 글을 불러오는 동안에는 '없는 글'로 단정하지 않음
+    return privateStatus.state === 'loading' || privateStatus.state === 'off' ? <div className="page" /> : <NotFound />
+  }
+
+  const isPublic = isPublicPost(post)
+  // 비공개 저장은 됐지만 공개 저장소에서 내리는 데 실패한 글 → 아직 방문자에게 보이므로 경고 + 다시 시도
+  const stillPublic = post.source === 'private' && isPubliclyListed(post.id)
+  // 원클릭 공개/비공개 전환 (이 브라우저에만 있는 수정본·발행 전 글은 편집 화면에서 처리)
+  const canSwitch = isAdmin && ['private', 'published', 'syncing'].includes(post.source)
+  const switchTo = async (next) => {
+    setSwitching(true)
+    try {
+      if (next) await makePublic(post)
+      else await makePrivate(post)
+      toast(next ? '🌐 공개 게시로 전환했어요. 1~2분 뒤 방문자에게 보여요.' : '🔒 비공개로 전환했어요. 1~2분 뒤 사이트에서도 사라져요.')
+    } catch (e) {
+      console.warn(e)
+      toast(`전환하지 못했어요: ${e.message}`, 'error')
+    } finally {
+      setSwitching(false)
+    }
+  }
 
   const idx = posts.indexOf(post)
   const newer = posts[idx - 1]
@@ -158,6 +204,7 @@ export default function JournalPost() {
           <Link to={`/journal?category=${encodeURIComponent(post.category || '연구 노트')}`} className="post-cat">
             {post.category || '연구 노트'}
           </Link>
+          {isAdmin && !isPublic && <span className="lock-badge post-lock">🔒 비공개</span>}
           <h1>{post.title}</h1>
           <div className="post-head-row">
             <p className="post-date">
@@ -166,6 +213,7 @@ export default function JournalPost() {
               {post.updatedAt && post.updatedAt !== post.createdAt && <span>· 수정 {formatDateTime(post.updatedAt)}</span>}
             </p>
             <div className="post-actions">
+              {canSwitch && <VisibilitySwitch isPublic={isPublic} onChange={switchTo} disabled={switching} size="sm" />}
               {isAdmin && (
                 <>
                   <button className="btn btn-sm btn-naver" onClick={copyNaver} disabled={copying}>
@@ -192,12 +240,19 @@ export default function JournalPost() {
 
         {isAdmin && post.source === 'private' && (
           <p className="private-note is-locked" role="note">
-            <span className="lock-badge">🔒 나에게만 보기 (비공개)</span>
-            <span>
-              비공개 저장소에만 저장된 글이에요. 방문자에게는 목록에도 보이지 않아요.
-              {post.hasPublic && ' (이전 공개본이 아직 남아 있어요)'}
-            </span>
-            <Link to={`/write/${post.id}`}>공개 전환 · 수정</Link>
+            {stillPublic ? (
+              <>
+                <strong>⚠️ 공개본이 아직 남아 있어 방문자에게 보여요.</strong>
+                <button className="link-btn" onClick={() => switchTo(false)} disabled={switching}>
+                  {switching ? '내리는 중…' : '공개 해제 다시 시도'}
+                </button>
+              </>
+            ) : (
+              <span>
+                🔒 비공개 저장소에만 저장된 글이에요. 방문자에게는 목록에도 보이지 않아요.
+                {post.hasPublic && ' (이전 공개본은 사이트 배포가 끝나면 사라져요)'}
+              </span>
+            )}
           </p>
         )}
         {isAdmin && post.draft && post.source !== 'private' && (

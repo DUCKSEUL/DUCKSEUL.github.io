@@ -134,6 +134,8 @@ async function attempt({ upserts, deletes, message }) {
  * @param {{ upserts?: object[], deletes?: string[], message?: string }} changes
  */
 export async function publishChanges({ upserts = [], deletes = [], message } = {}) {
+  // 마지막 안전장치: 비공개 글은 공개 저장소(누구나 읽을 수 있음)에 절대 커밋하지 않음
+  if (upserts.some((p) => p.isPublic === false)) throw new Error('비공개 글은 공개 저장소에 발행할 수 없어요.')
   if (!upserts.length && !deletes.length) throw new Error('발행할 변경사항이 없어요.')
   const msg =
     message ||

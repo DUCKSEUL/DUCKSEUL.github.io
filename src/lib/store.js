@@ -8,8 +8,8 @@
 //   방문자 화면에서는 공개 글(posts.json)만 계산에 넣고, 비공개 저장소 API는 호출하지 않습니다.
 import { useSyncExternalStore } from 'react'
 import { get, set } from 'idb-keyval'
-import { POSTS_URL } from '../config.js'
-import { onAdminChange, getAdminState } from './admin.js'
+import { POSTS_URL, IMAGE_URL, IMAGE_DIR, REPO } from '../config.js'
+import { onAdminChange, getAdminState, gh } from './admin.js'
 
 const KEY = 'journal-local-v1'
 
@@ -22,20 +22,28 @@ let privatePosts = []
 let privateStatus = { state: 'off' }
 const listeners = new Set()
 
+/** 공개 글인지 — isPublic 필드가 없는 예전 글은 공개로 간주 (하위 호환) */
+export const isPublicPost = (p) => p?.isPublic !== false
+
 const isAdminNow = () => getAdminState().status === 'admin'
 
 function compute() {
   const map = new Map()
-  for (const p of published) map.set(p.id, { ...p, source: 'published' })
+  const admin = isAdminNow()
+  for (const p of published) {
+    // posts.json에는 공개 글만 있지만, 혹시 비공개 표시된 글이 섞여도 방문자에게는 절대 보이지 않게 한 번 더 거름
+    if (!admin && !isPublicPost(p)) continue
+    map.set(p.id, { ...p, isPublic: isPublicPost(p), source: 'published' })
+  }
   // 방문자: 공개 글만 (이 브라우저에 남은 로컬 기록·비공개 글은 절대 섞지 않음)
-  if (!isAdminNow()) return [...map.values()].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+  if (!admin) return [...map.values()].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
   for (const p of local) {
     if (p.deleted) map.delete(p.id)
     else if (p.syncedAt) map.set(p.id, { ...p, source: 'syncing' })
     else map.set(p.id, { ...p, source: publishedIds.has(p.id) ? 'modified' : 'local' })
   }
   // 비공개 저장소의 글이 가장 우선 (공개본이 배포에서 빠지기 전까지도 비공개로 보이도록)
-  for (const p of privatePosts) map.set(p.id, { ...p, draft: true, private: true, source: 'private', hasPublic: publishedIds.has(p.id) })
+  for (const p of privatePosts) map.set(p.id, { ...p, isPublic: false, draft: true, private: true, source: 'private', hasPublic: publishedIds.has(p.id) })
   return [...map.values()].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
 }
 
@@ -98,6 +106,49 @@ function dropLocal(id) {
   local = local.filter((p) => p.id !== id || p.deleted)
 }
 
+const MIME = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', gif: 'gif', webp: 'webp' }
+const toBase64 = (blob) =>
+  new Promise((ok, fail) => {
+    const r = new FileReader()
+    r.onload = () => ok(String(r.result).split(',')[1])
+    r.onerror = () => fail(r.error)
+    r.readAsDataURL(blob)
+  })
+
+/**
+ * 본문의 사이트 사진(/journal/images/…)을 data URL로 바꿔 글 안에 담음.
+ * 공개를 해제하면 공개 저장소의 사진 파일도 함께 삭제되므로, 먼저 담아 두지 않으면 비공개 글의 사진이 깨짐.
+ * 하나라도 못 읽으면 예외 → 전환을 멈춰 사진을 잃지 않게 함.
+ */
+async function inlineSiteImages(html = '') {
+  const prefix = `src="${IMAGE_URL}/`
+  const names = new Set(html.split(prefix).slice(1).map((s) => s.slice(0, s.indexOf('"'))))
+  for (const name of names) {
+    const mime = MIME[name.split('.').pop().toLowerCase()]
+    if (!mime) continue
+    let b64 = ''
+    try {
+      const res = await fetch(`${IMAGE_URL}/${name}`)
+      // 없는 파일에 index.html을 돌려주는 경우를 사진으로 오인하지 않도록 형식 확인
+      if (res.ok && (res.headers.get('content-type') || '').startsWith('image/')) b64 = await toBase64(await res.blob())
+    } catch {
+      /* 아래에서 저장소를 직접 읽음 */
+    }
+    if (!b64) {
+      // 아직 배포되지 않은 사진: 저장소에서 직접 읽음
+      const R = `/repos/${REPO.owner}/${REPO.name}`
+      try {
+        const meta = await gh(`${R}/contents/${IMAGE_DIR}/${name}?ref=${REPO.branch}`)
+        b64 = (await gh(`${R}/git/blobs/${meta.sha}`)).content.split('\n').join('')
+      } catch (e) {
+        throw new Error(`사진 ${name}을 읽지 못해 비공개 전환을 멈췄어요 (${e.message}).`)
+      }
+    }
+    html = html.split(`${prefix}${name}"`).join(`src="data:image/${mime};base64,${b64}"`)
+  }
+  return html
+}
+
 /**
  * 비공개 저장소에 저장. unpublish면 공개 저장소에서도 삭제(공개 → 비공개 전환).
  * @returns {{ unpublished: boolean }}
@@ -107,8 +158,8 @@ export async function savePrivatePost(post, { unpublish = false } = {}) {
   if (!isAdminNow()) throw new Error('관리자 로그인이 필요해요.')
   const { writePrivate, privateRepo } = await privateApi()
   const repo = privateRepo(user?.login)
-  const rec = clean({ ...post, draft: true })
-  const wasRemote = unpublish && isOnRemote(rec.id) // 로컬 기록을 지우기 전에 판단
+  const rec = clean({ ...post, isPublic: false, draft: true, html: await inlineSiteImages(post.html) })
+  const wasRemote = unpublish && isPubliclyListed(rec.id) // 로컬 기록을 지우기 전에 판단
   privatePosts = await writePrivate(repo, { upserts: [rec] }, `private: 「${rec.title}」 저장`)
   privateStatus = { state: 'ok', repo, count: privatePosts.length, loadedAt: Date.now() }
   dropLocal(rec.id)
@@ -118,6 +169,7 @@ export async function savePrivatePost(post, { unpublish = false } = {}) {
     try {
       const { publishChanges } = await import('./publish.js')
       await publishChanges({ deletes: [rec.id], message: `journal: 「${rec.title}」 비공개로 전환` })
+      local = local.filter((p) => p.id !== rec.id)
       local.push({ id: rec.id, deleted: true, remote: true, updatedAt: new Date().toISOString(), syncedAt: Date.now() })
       unpublished = true
     } catch (e) {
@@ -155,7 +207,7 @@ export async function migrateLocalDrafts() {
   const { user } = getAdminState()
   const { writePrivate, privateRepo } = await privateApi()
   const repo = privateRepo(user?.login)
-  privatePosts = await writePrivate(repo, { upserts: list.map((p) => clean({ ...p, draft: true })) }, `private: 이 브라우저의 나만 보기 글 ${list.length}개 이전`)
+  privatePosts = await writePrivate(repo, { upserts: await Promise.all(list.map(async (p) => clean({ ...p, isPublic: false, draft: true, html: await inlineSiteImages(p.html) }))) }, `private: 이 브라우저의 나만 보기 글 ${list.length}개 이전`)
   privateStatus = { state: 'ok', repo, count: privatePosts.length, loadedAt: Date.now() }
   for (const p of list) dropLocal(p.id)
   emit()
@@ -268,7 +320,7 @@ export async function deletePost(id) {
 export function getPendingChanges() {
   const pending = local.filter((p) => !p.syncedAt)
   return {
-    upserts: pending.filter((p) => !p.deleted && !p.draft),
+    upserts: pending.filter((p) => !p.deleted && !p.draft && isPublicPost(p)),
     deletes: pending.filter((p) => p.deleted && (p.remote || publishedIds.has(p.id))).map((p) => p.id),
   }
 }
@@ -293,7 +345,8 @@ export async function importPosts(list) {
       tags: Array.isArray(raw.tags) ? raw.tags : [],
       createdAt: raw.createdAt || new Date().toISOString(),
       updatedAt: raw.updatedAt || raw.createdAt || new Date().toISOString(),
-      draft: !!raw.draft,
+      draft: !!raw.draft || raw.isPublic === false,
+      isPublic: !raw.draft && raw.isPublic !== false,
       html: raw.html,
     })
     const i = local.findIndex((p) => p.id === rec.id)

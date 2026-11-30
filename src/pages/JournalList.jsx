@@ -5,7 +5,7 @@ import PostListItem from '../components/PostListItem.jsx'
 import Modal from '../components/Modal.jsx'
 import BackToTop from '../components/BackToTop.jsx'
 import PrivateRepoPanel from '../components/PrivateRepoPanel.jsx'
-import { usePosts, importPosts, getPendingChanges, markSynced, postText, sortForList } from '../lib/store.js'
+import { usePosts, importPosts, getPendingChanges, markSynced, removePrivatePost, postText, sortForList } from '../lib/store.js'
 import { removePost, deleteMessage } from '../lib/removePost.js'
 import { useAdmin } from '../lib/admin.js'
 import { profile } from '../data/profile.js'
@@ -108,6 +108,7 @@ export default function JournalList() {
       const { publishChanges } = await import('../lib/publish.js')
       const res = await publishChanges(pending)
       await markSynced([...pending.upserts.map((p) => p.id), ...pending.deletes])
+      for (const p of pending.upserts) await removePrivatePost(p.id) // 공개로 전환하다 실패했던 글의 비공개본 정리
       toast(`GitHub에 ${pendingCount}건을 발행했어요${res.uploaded ? ` (사진 ${res.uploaded}장)` : ''}. 1~2분 뒤 반영돼요.`)
       setBackupOpen(false)
     } catch (e) {

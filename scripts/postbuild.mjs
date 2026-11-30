@@ -6,7 +6,10 @@ import path from 'node:path'
 const dist = 'dist'
 const SITE = 'https://duckseul.github.io'
 const template = fs.readFileSync(path.join(dist, 'index.html'), 'utf8')
-const posts = JSON.parse(fs.readFileSync('public/data/posts.json', 'utf8'))
+const all = JSON.parse(fs.readFileSync('public/data/posts.json', 'utf8'))
+// 안전장치: 비공개(isPublic: false) 글이 섞여 있어도 배포되는 데이터·페이지에서 제외
+const posts = all.filter((p) => p.isPublic !== false)
+if (posts.length !== all.length) fs.writeFileSync(path.join(dist, 'data/posts.json'), JSON.stringify(posts, null, 2) + '\n')
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const text = (html) =>
