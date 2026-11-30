@@ -115,12 +115,31 @@ const toBase64 = (blob) =>
     r.readAsDataURL(blob)
   })
 
+/** 공개 저장소에서 사진을 직접 읽음 — 아직 배포 전이거나, 공개 해제 때 지워진 사진이면 Git 기록에서 되살림 */
+async function readRepoImage(name) {
+  const R = `/repos/${REPO.owner}/${REPO.name}`
+  const path = `${IMAGE_DIR}/${name}`
+  const read = async (ref) => {
+    const meta = await gh(`${R}/contents/${path}?ref=${ref}`)
+    return (await gh(`${R}/git/blobs/${meta.sha}`)).content.split('\n').join('')
+  }
+  try {
+    return await read(REPO.branch)
+  } catch (e) {
+    if (e.status !== 404) throw e
+    const [last] = await gh(`${R}/commits?path=${encodeURIComponent(path)}&sha=${REPO.branch}&per_page=1`) // 이 파일을 지운 커밋
+    const parent = last?.parents?.[0]?.sha
+    if (!parent) throw e
+    return read(parent)
+  }
+}
+
 /**
  * 본문의 사이트 사진(/journal/images/…)을 data URL로 바꿔 글 안에 담음.
  * 공개를 해제하면 공개 저장소의 사진 파일도 함께 삭제되므로, 먼저 담아 두지 않으면 비공개 글의 사진이 깨짐.
  * 하나라도 못 읽으면 예외 → 전환을 멈춰 사진을 잃지 않게 함.
  */
-async function inlineSiteImages(html = '') {
+async function inlineSiteImages(html = '', strict = false) {
   const prefix = `src="${IMAGE_URL}/`
   const names = new Set(html.split(prefix).slice(1).map((s) => s.slice(0, s.indexOf('"'))))
   for (const name of names) {
@@ -135,13 +154,13 @@ async function inlineSiteImages(html = '') {
       /* 아래에서 저장소를 직접 읽음 */
     }
     if (!b64) {
-      // 아직 배포되지 않은 사진: 저장소에서 직접 읽음
-      const R = `/repos/${REPO.owner}/${REPO.name}`
       try {
-        const meta = await gh(`${R}/contents/${IMAGE_DIR}/${name}?ref=${REPO.branch}`)
-        b64 = (await gh(`${R}/git/blobs/${meta.sha}`)).content.split('\n').join('')
+        b64 = await readRepoImage(name)
       } catch (e) {
-        throw new Error(`사진 ${name}을 읽지 못해 비공개 전환을 멈췄어요 (${e.message}).`)
+        // 공개본을 내리는 중이면 사진을 잃지 않게 중단 · 이미 비공개인 글은 저장 자체는 계속
+        if (strict) throw new Error(`사진 ${name}을 읽지 못해 비공개 전환을 멈췄어요 (${e.message}).`)
+        console.warn('[journal] 사진을 찾지 못해 주소를 그대로 둡니다:', name, e)
+        continue
       }
     }
     html = html.split(`${prefix}${name}"`).join(`src="data:image/${mime};base64,${b64}"`)
@@ -158,7 +177,7 @@ export async function savePrivatePost(post, { unpublish = false } = {}) {
   if (!isAdminNow()) throw new Error('관리자 로그인이 필요해요.')
   const { writePrivate, privateRepo } = await privateApi()
   const repo = privateRepo(user?.login)
-  const rec = clean({ ...post, isPublic: false, draft: true, html: await inlineSiteImages(post.html) })
+  const rec = clean({ ...post, isPublic: false, draft: true, html: await inlineSiteImages(post.html, unpublish && isPubliclyListed(post.id)) })
   const wasRemote = unpublish && isPubliclyListed(rec.id) // 로컬 기록을 지우기 전에 판단
   privatePosts = await writePrivate(repo, { upserts: [rec] }, `private: 「${rec.title}」 저장`)
   privateStatus = { state: 'ok', repo, count: privatePosts.length, loadedAt: Date.now() }
