@@ -2382,3 +2382,34 @@ body.is-img-dragging * {
   margin: 6px 0;
   background: var(--line);
 }
+
+/* ═══ v29: 인라인 수식 좌우 여백 0 — 수식 끝 글자 바로 옆에 ↵·커서가 일반 글자처럼 밀착 (편집 화면 전용) ═══ */
+/* 확정된 수식 래퍼: index.css의 padding 0 2px + v24의 margin 0 2px(합 4px)를 모두 제거 */
+.editor-content .math-node.is-inline,
+.editor-content .math-node.is-inline.is-editing,
+.editor-content .math-node.is-inline .math-render,
+.editor-content .math-node.is-inline .katex {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+/* 입력 캡슐: 좌우 2px만 — 테두리 바깥 강조는 outline(레이아웃 폭 0)으로, box-shadow도 폭을 차지하지 않음 */
+.editor-content .ml-box:not(.is-block) {
+  padding: 1px 2px;
+  margin-inline: 0;
+  min-width: 0;
+}
+.editor-content .ml-box:not(.is-block) .ml-host,
+.editor-content .ml-box:not(.is-block) .ml-field {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+/* 빈 수식(입력 시작 직후)만 커서가 들어갈 최소 폭 유지 */
+.editor-content .ml-box:not(.is-block) .ml-field:empty,
+.editor-content .ml-box:not(.is-block) .ml-host:empty {
+  min-width: 0.8em;
+}
+.editor-content .math-box {
+  padding: 1px 2px;
+  margin-inline: 0;
+}

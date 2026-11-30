@@ -22,7 +22,8 @@ export const SHADOW_CSS = `
   .ML__cmr { font-family: 'STIX Two Text', 'Times New Roman', KaTeX_Main, serif; }
   .ML__mathbf, .ML__bold { font-family: 'STIX Two Text', 'Times New Roman', KaTeX_Main, serif; font-weight: 700; }
   .ML__text { font-family: 'STIX Two Text', 'Times New Roman', serif; }
-  .ML__content { padding: 0 1px; min-height: 0; }
+  .ML__content { padding: 0 !important; min-height: 0; }
+  .ML__menu-toggle, .ML__virtual-keyboard-toggle { display: none !important; }
   :host, .ML__container { min-height: 0 !important; padding: 0 !important; }
   /* 수식 칸 안 커서: 기본(0.76em)은 글자·괄호보다 짧아 잘 안 보임 → 1.4em(최소 20px) · 두께 2px로 또렷하게.
      위아래 음수 여백으로 줄 높이는 그대로 (수식 상자 안에서만 적용 — 본문 커서와 무관) */
