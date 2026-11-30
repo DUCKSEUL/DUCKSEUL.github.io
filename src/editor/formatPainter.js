@@ -1,109 +1,162 @@
-// 한글(HWP) 방식 '모양 복사' (Alt+C / ⌥C)
-// - 선택 없음(커서만): 커서 위치의 서식 8가지를 복사
-//   크기 · 굵게 · 기울임 · 밑줄 · 취소선 · 글자색 · 배경색(형광펜) (글꼴은 전역 통일 — Pretendard)
-// - 선택 있음: 복사해 둔 서식을 선택 범위 전체에 한 번에 적용 (복사본이 없으면 선택 시작점 서식을 복사)
+// 서식 복사 (Alt+C / ⌥C) · 서식 붙여넣기 (Alt+V / ⌥V)
+// - 복사: 커서가 있는 줄(드래그 선택이면 시작 줄)의 문단 유형(본문 · 소제목 1~3) + 정렬 + 글자 서식
+//   (크기 · 굵게 · 기울임 · 밑줄 · 취소선 · 글자색 · 배경색 / 글꼴은 전역 통일 — Pretendard)
+// - 붙여넣기: 커서만 있으면 그 줄 전체, 선택이 있으면 선택한 줄들에 문단 유형까지 한 번에 적용
 //   원본에서 꺼져 있던 속성(굵게 아님 · 배경 없음 등)도 그대로 덮어써서 기존 서식을 해제 → 원본 100% 복제
-// 적용은 기존 툴바와 같은 마크(<strong>/<em>/<u>/<s>, <span style="font-size; color; background-color">)라
-// 뷰어·다크 모드·네이버 복사에서도 그대로 유지
-import { DEFAULT_SIZE } from './extensions.js'
+// 적용은 기존 툴바와 같은 노드·마크라 뷰어·다크 모드·네이버 복사에서도 그대로 유지
+import { closeHistory } from '@tiptap/pm/history'
+import { blockTypeInfo, blockTypeOf } from './extensions.js'
 
-const pxToPt = (px) => Math.round(parseFloat(px) * 0.75) // 1pt 단위 (툴바 크기 표기와 맞춤)
+const TOGGLES = ['bold', 'italic', 'underline', 'strike']
+const isLine = (node) => node.type.name === 'paragraph' || node.type.name === 'heading'
 
-/** 커서는 입력될 서식(storedMarks · 왼쪽 글자), 선택은 시작점 이후 첫 글자의 마크 */
-function marksAt(state, caret) {
-  if (caret) return state.storedMarks || state.selection.$from.marks()
-  let found = null
-  state.doc.nodesBetween(state.selection.from, state.selection.to, (node) => {
-    if (found) return false
-    if (node.isText) found = node.marks
-    return !found
+/** 글자 · 수식처럼 실제 내용이 있는 줄인지 (빈 줄 · 사진만 있는 줄은 제외) */
+function hasContent(node) {
+  let found = false
+  node.forEach((c) => {
+    if (c.isText ? c.text.trim() : c.type.name.startsWith('math')) found = true
   })
-  return found || state.selection.$from.marks()
+  return found
 }
 
-/**
- * 마크 없이 CSS로 꾸며진 글자(소제목의 굵기·크기 등) 대비: 글자가 들어 있는 문단/소제목 요소
- * (인라인 마크는 ProseMirror 마크로 정확히 판별 → 경계에서 옆 글자의 DOM을 잘못 읽지 않도록 블록만 봄)
- */
-function blockElement(view) {
+/** 표 머리글처럼 마크 없이 CSS로 굵은 줄인지 */
+function cssBold(view, $pos) {
   try {
-    const { $from } = view.state.selection
-    const { node } = view.domAtPos($from.start())
-    return node.nodeType === 1 ? node : node.parentElement
+    const { node } = view.domAtPos($pos.start())
+    const el = node.nodeType === 1 ? node : node.parentElement
+    const line = el.closest('p') || el // 굵은 글자(<strong>)가 아니라 줄 자체의 굵기를 봄
+    return parseInt(getComputedStyle(line).fontWeight, 10) >= 600
   } catch {
-    return null
+    return false
   }
 }
 
-/** 상위 요소들을 에디터 루트까지 순회해 밑줄 · 취소선을 각각 독립적으로 판별 */
-function decorations(el, root) {
-  let underline = false
-  let strike = false
-  for (let cur = el; cur && cur !== root && cur.nodeType === 1; cur = cur.parentElement) {
-    const line = getComputedStyle(cur).textDecorationLine || ''
-    if (line.includes('underline') || /^U$/.test(cur.tagName)) underline = true
-    if (line.includes('line-through') || /^(S|STRIKE|DEL)$/.test(cur.tagName)) strike = true
+/** 읽을 위치: 커서는 그 자리(입력될 서식), 선택은 선택 안의 첫 글자 */
+function source(state) {
+  const { selection, doc } = state
+  const { $from } = selection
+  if (!selection.empty) {
+    let hit = null
+    doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+      if (hit) return false
+      if (node.isText) hit = { $pos: doc.resolve(pos), marks: node.marks }
+      return !hit
+    })
+    if (hit) return hit
   }
-  return { underline, strike }
+  return { $pos: $from, marks: state.storedMarks || $from.marks() }
 }
 
-export function readFormat(editor, { caret = true } = {}) {
+export function readFormat(editor) {
   const { state, view } = editor
-  const marks = marksAt(state, caret)
-  const has = (name) => marks.some((m) => m.type.name === name)
+  const { $pos, marks } = source(state)
+  const block = $pos.parent
+  const blockType = blockTypeOf(block)
   const ts = marks.find((m) => m.type.name === 'textStyle')?.attrs || {}
-
-  const el = blockElement(view)
-  const cs = el ? getComputedStyle(el) : null
-  const deco = el ? decorations(el, view.dom) : { underline: false, strike: false }
-
-  let fontSize = ts.fontSize || null
-  if (!fontSize && cs) {
-    const pt = pxToPt(cs.fontSize)
-    if (pt && pt !== parseFloat(DEFAULT_SIZE)) fontSize = `${pt}pt` // 기본 크기와 다를 때만 명시
-  }
+  const has = (name) => marks.some((m) => m.type.name === name)
   return {
-    fontSize,
-    bold: has('bold') || (cs ? parseInt(cs.fontWeight, 10) >= 600 : false),
-    italic: has('italic') || cs?.fontStyle === 'italic',
-    underline: has('underline') || deco.underline,
-    strike: has('strike') || deco.strike,
+    blockType,
+    textAlign: isLine(block) ? block.attrs.textAlign : null,
+    // 소제목 기본 크기·굵기는 문단 유형이 정해 주므로, 여기에는 직접 지정한 값만 담음
+    fontSize: ts.fontSize || null,
+    bold: has('bold') || (block.type.name === 'paragraph' && cssBold(view, $pos)),
+    italic: has('italic'),
+    underline: has('underline'),
+    strike: has('strike'),
     color: ts.color || null,
-    // 배경색은 실제로 지정한 형광펜만 (본문 기본 배경은 복사하지 않음) — 없으면 null(투명)
     backgroundColor: ts.backgroundColor || null,
   }
 }
 
 const STYLE_LABELS = [
-  ['bold', '굵게'],
   ['italic', '기울임'],
   ['underline', '밑줄'],
   ['strike', '취소선'],
   ['color', '글자색'],
   ['backgroundColor', '배경색'],
 ]
+const ALIGN_LABELS = { center: '가운데 정렬', right: '오른쪽 정렬' }
 
-/** 토스트 문구: "크기 · 스타일" (글꼴은 전역 통일이라 표시하지 않음) */
+/** 안내 문구: "소제목 2 · 15pt · 굵게" */
 export function describeFormat(f) {
-  const styles = STYLE_LABELS.filter(([k]) => f[k]).map(([, label]) => label)
-  return `${f.fontSize || DEFAULT_SIZE} · ${styles.length ? styles.join('+') : '기본 스타일'}`
+  const info = blockTypeInfo(f.blockType)
+  return [
+    info.label,
+    f.fontSize || info.size,
+    (f.bold || info.value !== 'p') && '굵게',
+    ...STYLE_LABELS.map(([k, label]) => f[k] && label),
+    ALIGN_LABELS[f.textAlign],
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** 서식을 나타내는 마크 (링크처럼 서식이 아닌 마크는 건드리지 않음) */
+function formatMarks(schema, f) {
+  const { fontSize, color, backgroundColor } = f
+  const marks = TOGGLES.filter((n) => f[n]).map((n) => schema.marks[n].create())
+  if (fontSize || color || backgroundColor) marks.push(schema.marks.textStyle.create({ fontSize, color, backgroundColor }))
+  return marks
 }
 
 /**
- * 선택 범위 전체에 적용 — 한 체인(한 트랜잭션)이라 Ctrl+Z 한 번에 되돌려지고, 선택 상태는 그대로 유지
- * 켜진 속성은 걸고, 꺼진 속성은 해제
+ * 커서가 있는 줄 · 선택한 줄들에 문단 유형 + 정렬 + 글자 서식을 적용
+ * - 한 트랜잭션이라 Ctrl+Z 한 번에 되돌려지고, 커서·선택은 그대로 유지
+ * - 글자 서식: 커서만 있거나 문단 유형이 바뀌는 줄은 줄 전체, 유형이 같으면 선택한 글자만
+ * @returns {boolean} 적용할 수 있는 줄이 있었는지
  */
 export function applyFormat(editor, f) {
-  const toggle = (chain, on, set, unset) => (on ? chain[set]() : chain[unset]())
-  let chain = editor.chain().focus()
-  chain = chain.setMark('textStyle', {
-    fontSize: f.fontSize,
-    color: f.color,
-    backgroundColor: f.backgroundColor,
-  })
-  chain = toggle(chain, f.bold, 'setBold', 'unsetBold')
-  chain = toggle(chain, f.italic, 'setItalic', 'unsetItalic')
-  chain = toggle(chain, f.underline, 'setUnderline', 'unsetUnderline')
-  chain = toggle(chain, f.strike, 'setStrike', 'unsetStrike')
-  return chain.removeEmptyTextStyle().run()
+  const { state, view } = editor
+  const { schema, selection, doc } = state
+  const { empty } = selection
+
+  // 대상 줄 모으기 (드래그 선택에서는 빈 줄 · 사진만 있는 줄은 건너뜀)
+  const lines = new Map()
+  if (empty) {
+    const { $from } = selection
+    if (isLine($from.parent)) lines.set($from.before(), { node: $from.parent, from: $from.start(), to: $from.end() })
+  } else {
+    for (const { $from, $to } of selection.ranges) {
+      doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
+        if (!isLine(node)) return
+        const from = Math.max($from.pos, pos + 1)
+        const to = Math.min($to.pos, pos + 1 + node.content.size)
+        if (from < to && hasContent(node)) lines.set(pos, { node, from, to })
+        return false
+      })
+    }
+  }
+  if (!lines.size) return false
+
+  const info = blockTypeInfo(f.blockType)
+  const isHeading = info.value !== 'p'
+  const type = isHeading ? schema.nodes.heading : schema.nodes.paragraph
+  const typeAttrs = isHeading ? { level: Number(info.value[1]) } : {}
+  const managed = [...TOGGLES, 'textStyle'].map((n) => schema.marks[n])
+  // 소제목으로 바꿀 수 없는 줄(목록 항목의 첫 줄): 글자 크기 · 굵기라도 같게
+  const inlineOnly = isHeading ? { ...f, fontSize: f.fontSize || info.size, bold: true } : f
+
+  const { tr } = state
+  let stored = null
+  // 문단 유형 변경 · 마크는 문서 길이를 바꾸지 않으므로 위치를 그대로 쓸 수 있음
+  for (const [pos, { node, from, to }] of lines) {
+    const same = blockTypeOf(node) === info.value
+    const $pos = doc.resolve(pos)
+    const allowed = same || $pos.parent.canReplaceWith($pos.index(), $pos.index() + 1, type)
+    const attrs = { ...node.attrs, textAlign: f.textAlign }
+    if (allowed) tr.setNodeMarkup(pos, type, { ...attrs, ...typeAttrs })
+    else tr.setNodeMarkup(pos, undefined, attrs)
+    const whole = empty || !same
+    const a = whole ? pos + 1 : from
+    const b = whole ? pos + 1 + node.content.size : to
+    const marks = formatMarks(schema, allowed ? f : inlineOnly)
+    if (a < b) {
+      managed.forEach((m) => tr.removeMark(a, b, m))
+      marks.forEach((m) => tr.addMark(a, b, m))
+    } else stored = marks
+  }
+  if (stored) tr.setStoredMarks(stored) // 빈 줄: 이어서 입력할 글자의 서식
+  view.dispatch(closeHistory(tr))
+  view.focus()
+  return true
 }

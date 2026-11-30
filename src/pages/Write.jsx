@@ -110,7 +110,8 @@ function EditorPage({ initial, categories }) {
   const saveRef = useRef(null)
   const fileRef = useRef(null)
   const editorRef = useRef(null)
-  const copiedFormat = useRef(null) // Alt+C 모양 복사 버퍼
+  const copiedFormat = useRef(null) // Alt+C로 복사한 서식 (단축키에서 바로 읽는 값)
+  const [painted, setPainted] = useState(null) // 같은 값 — 툴바 표시용
   const [fmtToast, setFmtToast] = useState(null)
   const fmtTimer = useRef(null)
   const dirty = useRef(false)
@@ -283,11 +284,12 @@ function EditorPage({ initial, categories }) {
         }
       }
       if (!e.altKey || mod) return
-      // Alt+C (macOS ⌥C — 입력 문자 'ç'와 무관하게 물리 키로 판별): 모양 복사 / 적용
-      if (e.code === 'KeyC' && !e.shiftKey && inEditor(e)) {
+      // Alt+C / Alt+V (macOS ⌥ — 입력 문자 'ç'·'√'와 무관하게 물리 키로 판별): 서식 복사 / 붙여넣기
+      if ((e.code === 'KeyC' || e.code === 'KeyV') && !e.shiftKey && inEditor(e)) {
         e.preventDefault()
         e.stopPropagation()
-        formatPainter(ed)
+        if (e.code === 'KeyC') copyFormat()
+        else pasteFormat()
         return
       }
       if (e.code === 'Digit3') {
@@ -308,24 +310,28 @@ function EditorPage({ initial, categories }) {
     return () => window.removeEventListener('keydown', onKey, true)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  function showFmtToast(text) {
+  function showFmtToast(text, ok = true) {
     clearTimeout(fmtTimer.current)
-    setFmtToast({ text, id: Date.now() })
+    setFmtToast({ text, ok, id: Date.now() })
     fmtTimer.current = setTimeout(() => setFmtToast(null), 1800)
   }
 
-  // 한글(HWP) 방식 모양 복사: 커서만 → 복사, 드래그 선택 → 복사해 둔 서식 일괄 적용
-  function formatPainter(ed) {
-    const { selection } = ed.state
-    if (selection.empty || !copiedFormat.current) {
-      const f = readFormat(ed, { caret: selection.empty })
-      copiedFormat.current = f
-      showFmtToast(`서식 복사됨 (${describeFormat(f)})`)
-      return
-    }
-    if (selection instanceof NodeSelection && !selection.node.isInline) return
-    applyFormat(ed, copiedFormat.current)
-    showFmtToast(`서식 적용됨 (${describeFormat(copiedFormat.current)})`)
+  // 서식 복사: 커서가 있는 줄(선택이면 시작 줄)의 문단 유형 + 글자 서식
+  function copyFormat() {
+    const f = readFormat(editorRef.current)
+    copiedFormat.current = f
+    setPainted(f)
+    showFmtToast(`서식 복사됨: ${describeFormat(f)}`)
+  }
+  function pasteFormat() {
+    const f = copiedFormat.current
+    if (!f) showFmtToast('먼저 Alt+C로 서식을 복사해 주세요', false)
+    else if (applyFormat(editorRef.current, f)) showFmtToast(`서식 적용됨: ${describeFormat(f)}`)
+    else showFmtToast('글자가 있는 줄에만 적용할 수 있어요', false)
+  }
+  function clearFormat() {
+    copiedFormat.current = null
+    setPainted(null)
   }
 
   // MS Word 방식: 커서 위치에 빈 수식 상자를 넣고 바로 선택 → 노드 뷰가 입력 상자로 열림
@@ -468,11 +474,17 @@ function EditorPage({ initial, categories }) {
           {mathRibbon ? (
             <MathRibbon api={mathRibbon} />
           ) : (
-            <Toolbar editor={editor} onMath={openMath} onLink={openLink} onImage={() => fileRef.current?.click()} />
+            <Toolbar
+              editor={editor}
+              painter={{ copied: painted, onCopy: copyFormat, onPaste: pasteFormat, onClear: clearFormat }}
+              onMath={openMath}
+              onLink={openLink}
+              onImage={() => fileRef.current?.click()}
+            />
           )}
           {fmtToast && (
             <div key={fmtToast.id} className="fmt-toast" role="status" aria-live="polite">
-              <Icon name="check" size={14} strokeWidth={2.6} /> {fmtToast.text}
+              {fmtToast.ok && <Icon name="check" size={14} strokeWidth={2.6} />} {fmtToast.text}
             </div>
           )}
         </div>
@@ -542,7 +554,7 @@ function EditorPage({ initial, categories }) {
             예상 읽기 시간 <strong data-testid="read-time">{counts.minutes}분</strong>
           </span>
           <span className="foot-keys hide-sm">
-            <kbd>Ctrl</kbd>+<kbd>S</kbd> 저장 · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 구분선 · <kbd>Ctrl</kbd>+<kbd>E</kbd>/<kbd>L</kbd>/<kbd>R</kbd> 정렬 · <kbd>Alt</kbd>+<kbd>1</kbd>/<kbd>2</kbd> 사진 크기 · <kbd>Alt</kbd>+<kbd>3</kbd> 수식
+            <kbd>Ctrl</kbd>+<kbd>S</kbd> 저장 · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 구분선 · <kbd>Ctrl</kbd>+<kbd>E</kbd>/<kbd>L</kbd>/<kbd>R</kbd> 정렬 · <kbd>Alt</kbd>+<kbd>C</kbd>/<kbd>V</kbd> 서식 복사·붙여넣기 · <kbd>Alt</kbd>+<kbd>1</kbd>/<kbd>2</kbd> 사진 크기 · <kbd>Alt</kbd>+<kbd>3</kbd> 수식
           </span>
         </div>
       </div>

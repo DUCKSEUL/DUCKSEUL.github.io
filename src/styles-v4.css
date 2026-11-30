@@ -1094,7 +1094,10 @@ li.paper,
 .fmt-toast {
   position: absolute;
   top: calc(100% + 8px);
-  right: 16px;
+  inset-inline: 0;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  margin-inline: auto;
   z-index: 30;
   display: inline-flex;
   align-items: center;
@@ -1109,6 +1112,20 @@ li.paper,
   pointer-events: none;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
   animation: fmt-toast-in 0.16s ease-out;
+}
+.tb-btn.tb-painter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tb-painter-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tb-btn.tb-painter-x {
+  min-width: 22px;
+  padding: 0;
 }
 @keyframes fmt-toast-in {
   from { opacity: 0; transform: translateY(-4px); }

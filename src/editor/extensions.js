@@ -706,6 +706,16 @@ export const LineHeight = Extension.create({
 export const FONT_SIZES = ['10pt', '11pt', '12pt', '13pt', '14pt', '15pt', '16pt', '18pt', '20pt', '24pt', '28pt', '30pt', '36pt']
 export const DEFAULT_SIZE = '12pt'
 
+/* 문단 유형 — size는 크기를 따로 지정하지 않았을 때 화면에 보이는 크기 (index.css .prose h2~h4: 1.55 · 1.28 · 1.1em) */
+export const BLOCK_TYPES = [
+  { value: 'p', label: '본문', size: DEFAULT_SIZE },
+  { value: 'h2', label: '소제목 1', size: '19pt' },
+  { value: 'h3', label: '소제목 2', size: '15pt' },
+  { value: 'h4', label: '소제목 3', size: '13pt' },
+]
+export const blockTypeOf = (node) => (node?.type.name === 'heading' ? `h${node.attrs.level}` : 'p')
+export const blockTypeInfo = (value) => BLOCK_TYPES.find((b) => b.value === value) || BLOCK_TYPES[0]
+
 /**
  * ↑/↓ 빈 줄 커서 보장
  * 브라우저 기본 세로 이동은 빈 문단이나 사진(contenteditable=false)이 이어질 때 빈 줄을 건너뛰기도 해서,

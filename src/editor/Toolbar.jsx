@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/ui.jsx'
-import { DEFAULT_LINE_HEIGHT, DEFAULT_SIZE, DIVIDERS, FONT_SIZES, LINE_HEIGHTS, insertDividerKeepAlign } from './extensions.js'
+import { BLOCK_TYPES, blockTypeInfo, DEFAULT_LINE_HEIGHT, DIVIDERS, FONT_SIZES, LINE_HEIGHTS, insertDividerKeepAlign } from './extensions.js'
+import { describeFormat } from './formatPainter.js'
 
 const COLORS = [
   '#000000', '#333d4b', '#6b7684', '#b0b8c1', '#ffffff',
@@ -183,8 +184,12 @@ function LineHeightMenu({ current, onPick }) {
   )
 }
 
+/** 커서가 있는 줄의 문단 유형 */
+const currentBlock = (editor) =>
+  blockTypeInfo(BLOCK_TYPES.find((b) => b.value !== 'p' && editor.isActive('heading', { level: Number(b.value[1]) }))?.value)
+
 export function stepFontSize(editor, dir) {
-  const cur = editor.getAttributes('textStyle').fontSize || DEFAULT_SIZE
+  const cur = editor.getAttributes('textStyle').fontSize || currentBlock(editor).size
   const n = parseFloat(cur)
   let next
   if (dir > 0) next = FONT_SIZES.find((s) => parseFloat(s) > n) || FONT_SIZES[FONT_SIZES.length - 1]
@@ -196,17 +201,38 @@ export function insertDivider(editor, variant) {
   insertDividerKeepAlign(editor, variant)
 }
 
-export default function Toolbar({ editor, onMath, onLink, onImage }) {
+/** 서식 복사 버튼 — 복사해 둔 서식이 있으면 문단 유형을 이름표로 보여 줌 (누르면 붙여넣기, ×는 비우기) */
+function FormatPainterButton({ copied, onCopy, onPaste, onClear }) {
+  const label = copied ? `서식 붙여넣기 (Alt+V) — 복사된 서식: ${describeFormat(copied)}` : '서식 복사 (Alt+C)'
+  return (
+    <>
+      <button
+        type="button"
+        className={`tb-btn tb-painter ${copied ? 'is-active' : ''}`}
+        onMouseDown={keep}
+        onClick={copied ? onPaste : onCopy}
+        title={label}
+        aria-label={label}
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M4 3.5h13v5H4zM17 6h3v5.5h-8V15M10.5 15h3v6h-3z" />
+        </svg>
+        {copied && <span className="tb-painter-label">{blockTypeInfo(copied.blockType).label}</span>}
+      </button>
+      {copied && (
+        <button type="button" className="tb-btn tb-painter-x" onMouseDown={keep} onClick={onClear} title="복사한 서식 비우기" aria-label="복사한 서식 비우기">
+          <Icon name="close" size={13} />
+        </button>
+      )}
+    </>
+  )
+}
+
+export default function Toolbar({ editor, painter, onMath, onLink, onImage }) {
   if (!editor) return null
   const c = () => editor.chain().focus()
   const ts = editor.getAttributes('textStyle')
-  const block = editor.isActive('heading', { level: 2 })
-    ? 'h2'
-    : editor.isActive('heading', { level: 3 })
-      ? 'h3'
-      : editor.isActive('heading', { level: 4 })
-        ? 'h4'
-        : 'p'
+  const { value: block, size: blockSize } = currentBlock(editor)
   const size = ts.fontSize || ''
   const rawLh = editor.getAttributes(block === 'p' ? 'paragraph' : 'heading').lineHeight
   const lineHeight = rawLh ? (LINE_HEIGHTS.find((o) => parseFloat(o.value) === parseFloat(rawLh))?.value ?? String(rawLh)) : DEFAULT_LINE_HEIGHT
@@ -216,6 +242,7 @@ export default function Toolbar({ editor, onMath, onLink, onImage }) {
       <div className="tb-group">
         <Btn icon="undo" label="실행 취소" shortcut="Ctrl+Z" onClick={() => c().undo().run()} disabled={!editor.can().undo()} />
         <Btn icon="redo" label="다시 실행" shortcut="Ctrl+Y" onClick={() => c().redo().run()} disabled={!editor.can().redo()} />
+        <FormatPainterButton {...painter} />
       </div>
 
       <div className="tb-group">
@@ -229,10 +256,11 @@ export default function Toolbar({ editor, onMath, onLink, onImage }) {
             else c().setHeading({ level: Number(v[1]) }).run()
           }}
         >
-          <option value="p">본문</option>
-          <option value="h2">소제목 1</option>
-          <option value="h3">소제목 2</option>
-          <option value="h4">소제목 3</option>
+          {BLOCK_TYPES.map((b) => (
+            <option key={b.value} value={b.value}>
+              {b.label}
+            </option>
+          ))}
         </select>
         <div className="tb-size">
           <select
@@ -241,7 +269,7 @@ export default function Toolbar({ editor, onMath, onLink, onImage }) {
             value={FONT_SIZES.includes(size) ? size : ''}
             onChange={(e) => (e.target.value ? c().setFontSize(e.target.value).run() : c().unsetFontSize().run())}
           >
-            <option value="">{size && !FONT_SIZES.includes(size) ? size : DEFAULT_SIZE}</option>
+            <option value="">{size && !FONT_SIZES.includes(size) ? size : blockSize}</option>
             {FONT_SIZES.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -255,7 +283,7 @@ export default function Toolbar({ editor, onMath, onLink, onImage }) {
               className="tb-seg-btn"
               onMouseDown={keep}
               onClick={() => stepFontSize(editor, -1)}
-              disabled={parseFloat(size || DEFAULT_SIZE) <= 10}
+              disabled={parseFloat(size || blockSize) <= 10}
               title="글자 크기 줄이기"
               aria-label="글자 크기 줄이기"
             >
@@ -270,7 +298,7 @@ export default function Toolbar({ editor, onMath, onLink, onImage }) {
               className="tb-seg-btn"
               onMouseDown={keep}
               onClick={() => stepFontSize(editor, 1)}
-              disabled={parseFloat(size || DEFAULT_SIZE) >= 36}
+              disabled={parseFloat(size || blockSize) >= 36}
               title="글자 크기 키우기"
               aria-label="글자 크기 키우기"
             >
