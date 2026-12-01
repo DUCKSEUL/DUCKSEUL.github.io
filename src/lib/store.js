@@ -12,6 +12,7 @@ import { POSTS_URL, IMAGE_URL, IMAGE_DIR, REPO } from '../config.js'
 import { onAdminChange, getAdminState, gh } from './admin.js'
 import { toast } from '../components/ui.jsx'
 import { isExpired, TRASH_DAYS } from './trash.js'
+import { unmarkPurged } from './tombstones.js'
 
 const KEY = 'journal-local-v1'
 
@@ -86,8 +87,12 @@ export function setQueuedPosts(list) {
 }
 
 /** 이 글의 휴지통 복원이 (진행 중이면) 끝날 때까지 기다림 */
-export async function restoreIdle(id) {
-  while (trashOps.some((op) => op.id === id && op.final === 'live')) await new Promise((r) => setTimeout(r, 150))
+export async function restoreIdle(id, guard) {
+  for (;;) {
+    guard?.() // 기다리는 동안 다시 지운 글이면 멈춤 (휴지통 작업과 서로 기다리지 않도록)
+    if (!trashOps.some((op) => op.id === id && op.final === 'live')) return
+    await new Promise((r) => setTimeout(r, 150))
+  }
 }
 
 /** 저장소(공개·로컬·비공개)에 있는 이 글의 가장 최근 수정 시각 */
@@ -111,12 +116,26 @@ function setPrivate(all) {
 }
 
 /** 비공개 저장소에 커밋하고 화면 상태를 커밋된 내용으로 맞춤 */
-export async function commitPrivate(changes, message) {
+export async function commitPrivate(changes, message, guard) {
   const { writePrivate, privateRepo } = await privateApi()
   const repo = privateRepo(getAdminState().user?.login)
-  const write = () => writePrivate(repo, changes, message)
-  // 글 저장·휴지통·다른 탭이 같은 파일을 동시에 커밋하지 않도록 한 줄로 세움
-  const all = await (navigator.locks ? navigator.locks.request('journal-private-write', write) : write())
+  const write = () => writePrivate(repo, changes, message, guard)
+  // 글 저장·휴지통·다른 탭이 같은 파일을 동시에 커밋하지 않도록 한 줄로 세움 (다른 탭이 계속 붙잡고 있으면 3분 뒤 포기)
+  let all
+  if (navigator.locks) {
+    const ac = new AbortController()
+    const t = setTimeout(() => ac.abort(), 180000)
+    all = await navigator.locks
+      .request('journal-private-write', { signal: ac.signal }, () => {
+        clearTimeout(t)
+        return write()
+      })
+      .catch((e) => {
+        if (e?.name !== 'AbortError') throw e
+        throw Object.assign(new Error('다른 탭에서 저장이 끝나지 않고 있어요. 다른 탭을 닫고 다시 시도해 주세요.'), { code: 'locked' })
+      })
+      .finally(() => clearTimeout(t))
+  } else all = await write()
   if (!isAdminNow()) return
   privateLoadSeq++ // 커밋 전에 읽기 시작한 목록이 뒤늦게 도착해 옛 상태로 덮어쓰지 않도록
   setPrivate(all)
@@ -238,11 +257,11 @@ export async function inlineSiteImages(html = '', strict = false) {
  * 비공개 저장소에 저장. unpublish면 공개 저장소에서도 삭제(공개 → 비공개 전환).
  * @returns {{ unpublished: boolean }}
  */
-export async function savePrivatePost(post, { unpublish = false, force = false } = {}) {
+export async function savePrivatePost(post, { unpublish = false, force = false, guard } = {}) {
   if (!isAdminNow()) throw new Error('관리자 로그인이 필요해요.')
   const rec = clean({ ...post, isPublic: false, draft: true, html: await inlineSiteImages(post.html, unpublish && (force || isPubliclyListed(post.id))) })
   const wasRemote = unpublish && (force || isPubliclyListed(rec.id)) // 로컬 기록을 지우기 전에 판단
-  await commitPrivate({ upserts: [rec] }, `private: 「${rec.title}」 저장`)
+  await commitPrivate({ upserts: [rec] }, `private: 「${rec.title}」 저장`, guard)
   dropLocal(rec.id)
   let unpublished = false
   let unpublishError = null
@@ -336,7 +355,8 @@ function prune() {
   local = local.filter((p) => {
     if (!p.syncedAt) return true
     const pub = byId.get(p.id)
-    if (p.deleted) return !!pub
+    // 방금 발행했다가 바로 지운 글: 앞선 발행의 배포가 뒤늦게 끝나 잠깐 다시 보이지 않도록 30분 동안은 삭제 표시를 남김
+    if (p.deleted) return !!pub || Date.now() - p.syncedAt < 30 * 60 * 1000
     return !(pub && (pub.updatedAt || '') >= (p.updatedAt || ''))
   })
   return local.length !== before
@@ -465,6 +485,7 @@ export async function importPosts(list) {
       isPublic: !raw.draft && raw.isPublic !== false,
       html: raw.html,
     })
+    unmarkPurged(rec.id) // 영구 삭제한 글을 백업에서 다시 불러온 경우
     const i = local.findIndex((p) => p.id === rec.id)
     if (i >= 0) local[i] = rec
     else local.push(rec)

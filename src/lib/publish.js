@@ -2,6 +2,7 @@
 // 한 번 발행할 때 posts.json + 새 사진 + 쓰지 않게 된 사진 삭제를 "커밋 1개"로 묶어 main에 push하고,
 // main에 push가 일어나면 GitHub Actions(.github/workflows/deploy.yml)가 사이트를 다시 빌드·배포합니다.
 import { gh } from './admin.js'
+import { withRetry as retry, isConflict } from './retry.js'
 import { REPO, POSTS_PATH, IMAGE_DIR, IMAGE_URL } from '../config.js'
 
 const R = `/repos/${REPO.owner}/${REPO.name}`
@@ -66,28 +67,20 @@ async function readPosts(ref) {
 }
 
 /** main 최신 커밋 위에 tree 항목들을 얹어 커밋 1개를 만들고 main을 fast-forward */
-async function commit(build, message) {
+async function commit(build, message, guard) {
   const ref = await gh(`${R}/git/ref/heads/${REPO.branch}`)
   const head = ref.object.sha
   const headCommit = await gh(`${R}/git/commits/${head}`)
   const { tree, result } = await build(head)
   const newTree = await gh(`${R}/git/trees`, { method: 'POST', body: { base_tree: headCommit.tree.sha, tree } })
   const c = await gh(`${R}/git/commits`, { method: 'POST', body: { message, tree: newTree.sha, parents: [head] } })
+  guard?.() // main에 올리기 직전: 그 사이 지워진 글이면 멈춤
   await gh(`${R}/git/refs/heads/${REPO.branch}`, { method: 'PATCH', body: { sha: c.sha, force: false } })
   return { commitUrl: c.html_url, sha: c.sha, ...result }
 }
 
-async function withRetry(fn) {
-  for (let i = 0; ; i++) {
-    try {
-      return await fn()
-    } catch (e) {
-      // 그 사이 다른 커밋이 올라와 fast-forward가 안 되면 최신 상태를 다시 읽어 재시도
-      if ((e.status !== 422 && e.status !== 409) || i >= 3) throw e
-      await new Promise((r) => setTimeout(r, 600 * (i + 1)))
-    }
-  }
-}
+// 그 사이 다른 커밋이 올라와 fast-forward가 안 되면 최신 상태를 다시 읽어 재시도 (최대 2번)
+const withRetry = (fn) => retry(fn, isConflict)
 
 /** JSON 파일 하나를 저장소에 커밋 (내 소개·연구 실적·공개 일정·논문 레이더 등) */
 export function publishJSON(path, data, message) {
@@ -105,7 +98,8 @@ export async function publishedIdsNow() {
   return new Set((await readPosts(REPO.branch)).map((p) => p.id))
 }
 
-async function attempt({ upserts, deletes, message }) {
+async function attempt({ upserts, deletes, message, guard }) {
+  guard?.()
   return commit(async (head) => {
     // 2. 저장소의 현재 posts.json에 변경분만 합침 (다른 기기에서 발행한 글을 덮어쓰지 않도록)
     const [remote, existingImages] = await Promise.all([readPosts(head), listDir(IMAGE_DIR, head)])
@@ -138,13 +132,13 @@ async function attempt({ upserts, deletes, message }) {
     for (const name of unused) tree.push({ path: `${IMAGE_DIR}/${name}`, mode: '100644', type: 'blob', sha: null })
 
     return { tree, result: { posts: merged, uploaded: images.size, removed: unused.length } }
-  }, message)
+  }, message, guard)
 }
 
 /**
- * @param {{ upserts?: object[], deletes?: string[], message?: string }} changes
+ * @param {{ upserts?: object[], deletes?: string[], message?: string, guard?: () => void }} changes
  */
-export async function publishChanges({ upserts = [], deletes = [], message } = {}) {
+export async function publishChanges({ upserts = [], deletes = [], message, guard } = {}) {
   // 마지막 안전장치: 비공개 글은 공개 저장소(누구나 읽을 수 있음)에 절대 커밋하지 않음
   if (upserts.some((p) => p.isPublic === false)) throw new Error('비공개 글은 공개 저장소에 발행할 수 없어요.')
   if (!upserts.length && !deletes.length) throw new Error('발행할 변경사항이 없어요.')
@@ -155,5 +149,5 @@ export async function publishChanges({ upserts = [], deletes = [], message } = {
       : upserts.length
         ? `journal: 「${upserts[0].title}」 발행`
         : `journal: ${deletes[0]} 삭제`)
-  return withRetry(() => attempt({ upserts, deletes, message: msg }))
+  return withRetry(() => attempt({ upserts, deletes, message: msg, guard }))
 }

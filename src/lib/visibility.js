@@ -3,10 +3,10 @@
 import { savePost, markSynced, savePrivatePost, removePrivatePost } from './store.js'
 
 /** 공개 저장소에 발행이 끝난 글을 비공개 저장소에서 제거 */
-export async function makePublic(post) {
+export async function makePublic(post, { guard } = {}) {
   const rec = { ...post, draft: false, isPublic: true }
   const { publishChanges } = await import('./publish.js')
-  await publishChanges({ upserts: [rec] })
+  await publishChanges({ upserts: [rec], guard })
   await savePost(rec)
   await markSynced([rec.id])
   try {
@@ -17,8 +17,8 @@ export async function makePublic(post) {
 }
 
 /** 비공개 저장소에 먼저 저장한 뒤 공개 저장소에서 삭제 */
-export async function makePrivate(post, { force = false } = {}) {
-  const res = await savePrivatePost(post, { unpublish: true, force })
+export async function makePrivate(post, { force = false, guard } = {}) {
+  const res = await savePrivatePost(post, { unpublish: true, force, guard })
   if (res.unpublishError) throw new Error(`비공개 저장소에는 저장했지만 공개 글을 내리지 못했어요. 아직 공개 상태예요: ${res.unpublishError}`)
   return res
 }

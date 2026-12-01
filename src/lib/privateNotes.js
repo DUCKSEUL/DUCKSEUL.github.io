@@ -4,6 +4,7 @@
 // - 관리자(PAT 인증 완료)일 때만 이 모듈의 API를 호출합니다. 방문자 화면에서는 요청 자체가 없음.
 import { gh } from './admin.js'
 import { REPO } from '../config.js'
+import { withRetry, isConflict } from './retry.js'
 
 export const DEFAULT_PRIVATE_REPO = 'duckseul-private-notes'
 export const PRIVATE_FILE = 'private-posts.json'
@@ -59,11 +60,32 @@ function guide(repo, status) {
   return err
 }
 
+// GitHub는 커밋 직후 몇 초 동안 예전 파일을 돌려줄 수 있음 → 이 탭이 방금 커밋한 내용을 기억해 두고, 그보다 옛날 것을 받으면 기억한 쪽을 씀
+// (예전 파일을 믿으면 방금 저장한 글이 '이미 없다'고 판단해 영구 삭제를 건너뛰거나 409가 반복됨)
+const STALE_MS = 60000
+let lastWrite = null // { key, sha, posts, at, older: Set<sha|null> }
+const repoKey = ({ owner, name }) => `${owner}/${name}`
+function remember(repo, prevSha, sha, posts) {
+  const key = repoKey(repo)
+  const older = new Set(lastWrite?.key === key ? lastWrite.older : [])
+  if (lastWrite?.key === key) older.add(lastWrite.sha)
+  older.add(prevSha)
+  older.delete(sha) // 내용이 예전과 같아지면 sha도 같아짐
+  lastWrite = { key, sha, posts, at: Date.now(), older }
+}
+
+/** 비공개 글 목록 읽기 (방금 커밋한 것보다 옛날 파일이면 커밋한 내용으로 바로잡음) */
+export async function readPrivate(repo) {
+  const cur = await fetchPrivate(repo)
+  const mine = lastWrite
+  if (!mine || mine.key !== repoKey(repo) || Date.now() - mine.at > STALE_MS) return cur
+  return cur.state !== 'no-repo' && cur.sha !== mine.sha && mine.older.has(cur.sha) ? { posts: mine.posts, sha: mine.sha, state: 'ok' } : cur
+}
+
 /**
- * 비공개 글 목록 읽기
  * @returns {{ posts: object[], sha: string|null, state: 'ok'|'no-file'|'no-repo' }}
  */
-export async function readPrivate(repo) {
+async function fetchPrivate(repo) {
   let meta
   try {
     meta = await gh(`${base(repo)}/contents/${PRIVATE_FILE}`)
@@ -156,11 +178,20 @@ const sortPosts = (list) => list.sort((a, b) => (b.createdAt || '').localeCompar
 
 /**
  * 최신 파일을 읽어 변경분(upserts/removes/removeIf 조건)만 합친 뒤 커밋. 저장소·파일이 없으면 만들고 진행.
- * 다른 기기에서 동시에 저장해 sha가 어긋나면 한 번 다시 읽어 재시도.
+ * sha가 어긋나면(409) 최신 파일을 다시 읽어 최대 2번만 재시도. 지울 글이 이미 없으면 성공으로 봄.
+ * @param {() => void} [guard] 커밋 직전에 부름 — 예외를 던지면 커밋하지 않음 (그 사이 지워진 글)
  */
-export async function writePrivate(repo, { upserts = [], removes = [], removeIf }, message) {
+export async function writePrivate(repo, { upserts = [], removes = [], removeIf }, message, guard) {
   const run = async () => {
+    guard?.()
     let cur = await readPrivate(repo)
+    const gone = () => !upserts.length && !removeIf && !cur.posts.some((p) => removes.includes(p.id))
+    if (gone()) {
+      // 이미 없어 보여도, 방금 보낸 저장이 늦게 보이는 것일 수 있어 한 번 더 확인
+      await new Promise((r) => setTimeout(r, 2000))
+      cur = await readPrivate(repo)
+      if (gone()) return cur.posts // 지울 글이 없음(404 포함) = 이미 지워진 정상 상태
+    }
     if (cur.state === 'no-repo') {
       await createPrivateRepo(repo)
       cur = await readPrivate(repo)
@@ -170,7 +201,8 @@ export async function writePrivate(repo, { upserts = [], removes = [], removeIf 
     const touched = new Set([...removes, ...upserts.map((p) => p.id), ...(removeIf ? cur.posts.filter(removeIf).map((p) => p.id) : [])])
     if (!upserts.length && !cur.posts.some((p) => touched.has(p.id))) return cur.posts // 지울 글이 이미 없음 (다른 탭·기기에서 지움)
     const merged = sortPosts([...cur.posts.filter((p) => !touched.has(p.id)), ...upserts.map(clean)])
-    await gh(`${base(repo)}/contents/${PRIVATE_FILE}`, {
+    guard?.()
+    const res = await gh(`${base(repo)}/contents/${PRIVATE_FILE}`, {
       method: 'PUT',
       body: {
         message,
@@ -178,13 +210,16 @@ export async function writePrivate(repo, { upserts = [], removes = [], removeIf 
         ...(cur.sha ? { sha: cur.sha } : {}),
       },
     })
+    if (res?.content?.sha) remember(repo, cur.sha, res.content.sha, merged)
     return merged
   }
   try {
-    return await run()
+    return await withRetry(run, (e) => {
+      if (isConflict(e)) lastWrite = null // 다른 기기에서 커밋함: 기억한 내용 대신 새로 읽음
+      return isConflict(e)
+    })
   } catch (e) {
     if (e.code) throw e
-    if (e.status === 409 || e.status === 422) return run()
     if (e.status === 403 || e.status === 404) throw guide(repo, e.status)
     throw e
   }

@@ -13,6 +13,7 @@ import Modal from '../components/Modal.jsx'
 import { Icon, toast, useDocumentTitle } from '../components/ui.jsx'
 import VisibilitySwitch from '../components/VisibilitySwitch.jsx'
 import { enqueueSave } from '../lib/saveQueue.js'
+import { isPurged } from '../lib/tombstones.js'
 import { usePosts, newId, isPubliclyListed, isPublicPost } from '../lib/store.js'
 import { useAdmin } from '../lib/admin.js'
 import AdminOnly from '../components/AdminOnly.jsx'
@@ -113,6 +114,8 @@ function EditorPage({ initial, categories }) {
   const copiedFormat = useRef(null) // Alt+C로 복사한 서식
   const [fmtToast, setFmtToast] = useState(null)
   const fmtTimer = useRef(null)
+  const autosave = useRef(null) // 자동 임시저장 타이머 · 쓰는 중인 임시저장
+  const draftWrite = useRef(null)
   const dirty = useRef(false)
   const recoveryRef = useRef(null)
   // 저장/발행하지 않은 변경이 있는지: 본문 변경 여부 + 마지막 저장 시점의 제목·카테고리·태그와 비교
@@ -234,12 +237,13 @@ function EditorPage({ initial, categories }) {
     dirty.current = false // 처음 불러온 상태는 저장하지 않음
     const t = setInterval(async () => {
       const ed = editorRef.current
-      if (!ed || !dirty.current || recoveryRef.current) return
+      if (!ed || submitting.current || isPurged(postId) || !dirty.current || recoveryRef.current) return
       dirty.current = false
       setSaving(true)
       try {
         const ts = Date.now()
-        await saveDraft(draftKey, { ...latest.current, html: ed.getHTML(), savedAt: ts })
+        draftWrite.current = saveDraft(draftKey, { ...latest.current, html: ed.getHTML(), savedAt: ts })
+        await draftWrite.current
         setSavedAt(ts)
       } catch {
         toast('임시저장에 실패했어요. 백업을 권장해요.', 'error')
@@ -247,8 +251,10 @@ function EditorPage({ initial, categories }) {
         setSaving(false)
       }
     }, AUTOSAVE_MS)
+    autosave.current = t
     return () => clearInterval(t)
-  }, [draftKey])
+  }, [draftKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => clearTimeout(fmtTimer.current), [])
 
   // ── 단축키 ─────────────────────────────
   useEffect(() => {
@@ -401,6 +407,8 @@ function EditorPage({ initial, categories }) {
       const stored = await enqueueSave(buildPost(!toPublic), toPublic)
       dirty.current = false
       markSaved()
+      clearInterval(autosave.current) // 저장을 맡긴 뒤 화면을 벗어나기 전에 자동 임시저장이 다시 남지 않도록
+      await draftWrite.current?.catch(() => {})
       if (stored) await clearDraft(draftKey)
       else await saveDraft(draftKey, { ...latest.current, html: editorRef.current.getHTML(), savedAt: Date.now() }).catch(() => {})
       if (typeof after === 'function') after()
@@ -576,6 +584,8 @@ function EditorPage({ initial, categories }) {
               onClick={async () => {
                 dirty.current = false
                 markSaved()
+                clearInterval(autosave.current)
+                await draftWrite.current?.catch(() => {})
                 await clearDraft(draftKey)
                 blocker.proceed?.()
               }}
