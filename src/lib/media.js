@@ -80,6 +80,31 @@ async function markUploaded(name) {
 
 if (typeof indexedDB !== 'undefined') setTimeout(() => pruneMediaCache(), 15000)
 
+/** 저장소 트리에 없는(삭제된) 사진은 이 브라우저 보관함에서도 지움 · 아직 올리지 못한 파일은 유지 */
+export async function pruneMediaNotIn(files) {
+  const have = new Set(files.filter((f) => f.startsWith(`${DIR}/`)).map((f) => f.slice(DIR.length + 1)))
+  try {
+    for (const k of await keys(db())) {
+      if (have.has(k)) continue
+      const rec = await get(k, db())
+      if (rec && !rec.pending) await del(k, db())
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 로그아웃: 비공개 사진 보관함 비우기 (아직 올리지 못한 파일은 남겨 둠 — 다시 로그인해 저장하면 올라감) */
+export async function clearMediaCache() {
+  for (const u of urls.values()) URL.revokeObjectURL(u)
+  urls.clear()
+  names.clear()
+  loading.clear()
+  remote.clear()
+  checked = null
+  await pruneMediaNotIn([])
+}
+
 /** 30일 동안 쓰지 않은(이미 올린) 파일은 이 브라우저에서 지움 — 필요하면 저장소에서 다시 받음 */
 export async function pruneMediaCache(maxAge = 30 * 86400000) {
   try {

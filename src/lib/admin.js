@@ -9,6 +9,8 @@ import { disconnect as disconnectGoogle } from './google.js'
 const KEY = 'admin-gh-token'
 const REMEMBER_KEY = 'admin-gh-remember' // '1'이면 localStorage 보관을 사용자가 선택한 상태
 const NONCE_KEY = 'admin-gh-nonce'
+// 마지막으로 확인된 GitHub 계정 — 토큰과 같은 곳에 보관. 새로고침하면 이 값으로 관리자 화면을 바로 띄우고 토큰 확인은 뒤에서
+const USER_KEY = 'admin-gh-user'
 const API = 'https://api.github.com'
 
 function readToken() {
@@ -35,6 +37,25 @@ function storeToken(token, remember) {
   } else {
     localStorage.removeItem(KEY)
     localStorage.removeItem(REMEMBER_KEY)
+  }
+}
+
+function readCachedUser() {
+  try {
+    const raw = sessionStorage.getItem(USER_KEY) || (localStorage.getItem(REMEMBER_KEY) === '1' ? localStorage.getItem(USER_KEY) : null)
+    const u = raw && JSON.parse(raw)
+    return u?.login ? u : null
+  } catch {
+    return null
+  }
+}
+function storeUser(user) {
+  try {
+    const raw = JSON.stringify(user)
+    sessionStorage.setItem(USER_KEY, raw)
+    if (localStorage.getItem(REMEMBER_KEY) === '1') localStorage.setItem(USER_KEY, raw)
+  } catch {
+    /* 보관하지 못하면 다음에도 확인을 기다림 */
   }
 }
 
@@ -66,7 +87,11 @@ function takeRedirectResult() {
 const redirectResult = takeRedirectResult()
 
 // status: 'guest' | 'checking' | 'admin'
-let state = { status: readToken() || redirectResult?.token ? 'checking' : 'guest', user: null, error: redirectResult?.error || null }
+// 이 브라우저에서 이미 확인된 토큰이면 처음부터 관리자 화면(verifying: 뒤에서 다시 확인 중) — 확인에 실패하면 바로 로그아웃
+const cachedUser = !redirectResult?.token && readToken() ? readCachedUser() : null
+let state = cachedUser
+  ? { status: 'admin', user: cachedUser, verifying: true, error: redirectResult?.error || null }
+  : { status: readToken() || redirectResult?.token ? 'checking' : 'guest', user: null, error: redirectResult?.error || null }
 const listeners = new Set()
 function setState(next) {
   state = { ...state, ...next }
@@ -146,6 +171,7 @@ async function request(path, { method, payload, token, accept, as, signal }) {
   }
   if (res.status === 204) return null
   if (as === 'blob') return res.blob() // 사진·영상 파일
+  if (as === 'text') return res.text()
   return accept?.includes('raw') ? res.text() : res.json()
 }
 
@@ -176,6 +202,7 @@ export async function login(token, { remember = false } = {}) {
   } catch {
     throw new Error('이 브라우저에서는 토큰을 보관할 수 없어요. (저장소 접근 차단)')
   }
+  storeUser(user)
   setState({ status: 'admin', user, error: null })
   return user
 }
@@ -189,12 +216,19 @@ export function logout() {
       /* ignore */
     }
   }
+  for (const store of [() => sessionStorage, () => localStorage]) {
+    try {
+      store().removeItem(USER_KEY)
+    } catch {
+      /* ignore */
+    }
+  }
   try {
     localStorage.removeItem(REMEMBER_KEY)
   } catch {
     /* ignore */
   }
-  setState({ status: 'guest', user: null })
+  setState({ status: 'guest', user: null, verifying: false })
 }
 
 // 페이지 로드 시: GitHub 로그인에서 막 돌아왔으면 그 토큰으로, 아니면 저장된 토큰을 한 번 검증
@@ -211,11 +245,15 @@ export function logout() {
   const token = readToken()
   if (!token) return
   try {
-    setState({ status: 'admin', user: await verify(token) })
+    const user = await verify(token)
+    storeUser(user)
+    // 같은 계정이면 user 객체를 바꾸지 않음 (비공개 글을 다시 불러오지 않도록)
+    setState(state.user?.login === user.login && state.status === 'admin' ? { verifying: false } : { status: 'admin', user, verifying: false })
   } catch (e) {
-    // 만료·폐기·권한 없음이면 토큰을 지우고, 네트워크 오류면 토큰은 남겨 둔 채 방문자 화면으로
+    // 만료·폐기·권한 없음이면 토큰을 지우고(관리자 화면·비공개 캐시도 즉시 닫힘),
+    // 네트워크 오류면: 이미 확인된 적 있는 토큰은 관리자 화면 유지(오프라인 열람), 처음이면 방문자 화면
     if ([401, 403, 404].includes(e.status)) logout()
-    else setState({ status: 'guest' })
+    else setState(state.status === 'admin' ? { verifying: false } : { status: 'guest' })
   }
 })()
 

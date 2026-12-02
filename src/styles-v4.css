@@ -2730,3 +2730,9 @@ body.is-img-dragging * {
 .prose img.is-broken {
   outline: 1px dashed var(--line);
 }
+
+/* 비공개 저장소 상태 줄: 캐시를 먼저 보여 주는 동안 뒤에서 맞추는 중 */
+.private-bar-sync {
+  font-style: normal;
+  color: var(--muted, #8b95a1);
+}

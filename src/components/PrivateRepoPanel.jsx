@@ -126,6 +126,7 @@ export default function PrivateRepoPanel() {
         <span className="lock-badge">🔒 비공개 저장소</span>
         <span className="private-bar-text">
           {s === 'error' ? privateStatus.error : `${STATE_LABEL[s] || ''}${s === 'ok' ? ` · 나에게만 보기 ${count}개` : ''}`}
+          {privateStatus.syncing && <em className="private-bar-sync"> · 최신 상태 확인 중</em>}
         </span>
         <button className="link-btn" onClick={() => setOpen(true)}>
           설정

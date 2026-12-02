@@ -6,9 +6,10 @@
 //   배포가 끝나 posts.json에 같은(또는 더 새) 버전이 보이면 로컬 기록은 자동으로 정리됩니다.
 // 비공개 글: 관리자 GitHub 계정의 private 저장소(private-posts.json) — 관리자 로그인 시에만 불러옴.
 //   방문자 화면에서는 공개 글(posts.json)만 계산에 넣고, 비공개 저장소 API는 호출하지 않습니다.
-import { localizeMedia } from './media.js'
+import { localizeMedia, pruneMediaNotIn, clearMediaCache } from './media.js'
+import { lastWrittenSha } from './privateNotes.js'
 import { useSyncExternalStore } from 'react'
-import { get, set } from 'idb-keyval'
+import { get, set, del } from 'idb-keyval'
 import { POSTS_URL, IMAGE_URL, IMAGE_DIR, REPO } from '../config.js'
 import { onAdminChange, getAdminState, gh } from './admin.js'
 import { toast } from '../components/ui.jsx'
@@ -16,6 +17,9 @@ import { isExpired, TRASH_DAYS } from './trash.js'
 import { unmarkPurged } from './tombstones.js'
 
 const KEY = 'journal-local-v1'
+// 마지막으로 받은 공개 글 목록 · 비공개 저장소 내용 — 새로고침하면 이것부터 바로 보여 주고 뒤에서 최신 상태와 맞춤
+const PUBLISHED_CACHE = 'journal-published-cache-v1'
+const PRIVATE_CACHE = 'journal-private-cache-v1' // { repo, commit, blob, posts, savedAt } · 로그아웃하면 삭제
 
 let published = []
 let publishedIds = new Set()
@@ -101,17 +105,34 @@ export function savedUpdatedAt(id) {
   return [...published, ...local, ...privatePosts].reduce((t, p) => (p.id === id && (p.updatedAt || '') > t ? p.updatedAt : t), '')
 }
 
-/** 비공개 글 목록을 불러올 때까지 기다림 (최대 10초) — 공개/비공개 판단 전에 사용 */
+/** 비공개 글 목록을 (캐시가 아니라 저장소와 맞춘 상태로) 불러올 때까지 기다림 (최대 10초) — 공개/비공개 판단 전에 사용 */
 export async function privateReady() {
-  for (let i = 0; i < 100 && (privateStatus.state === 'loading' || privateStatus.state === 'off'); i++) await new Promise((r) => setTimeout(r, 100))
+  for (let i = 0; i < 100 && (privateStatus.state === 'loading' || privateStatus.state === 'off' || privateStatus.syncing); i++) await new Promise((r) => setTimeout(r, 100))
 }
 
 // ── 비공개 저장소 연동 (관리자 전용) ─────────────
 const privateApi = () => import('./privateNotes.js')
 let privateLoadSeq = 0
 
+let privateAll = [] // 파일 내용 그대로 (캐시 보관용)
+const repoKeyOf = (repo) => `${repo.owner}/${repo.name}`
+
+async function readPrivateCache(repo) {
+  try {
+    const c = await get(PRIVATE_CACHE)
+    return c && c.repo === repoKeyOf(repo) && Array.isArray(c.posts) ? c : null
+  } catch {
+    return null
+  }
+}
+function writePrivateCache(repo, { commit = null, blob = null } = {}) {
+  set(PRIVATE_CACHE, { repo: repoKeyOf(repo), commit, blob, posts: privateAll, savedAt: Date.now() }).catch(() => {})
+}
+const sameJSON = (a, b) => a.length === b.length && JSON.stringify(a) === JSON.stringify(b)
+
 /** 비공개 저장소 파일 내용 → 글과 휴지통으로 나눠 담기 */
 function setPrivate(all) {
+  privateAll = all
   privatePosts = all.filter((p) => p.isDeleted !== true)
   trashPosts = all.filter((p) => p.isDeleted === true)
 }
@@ -145,33 +166,48 @@ export async function commitPrivate(changes, message, guard) {
   privateLoadSeq++ // 커밋 전에 읽기 시작한 목록이 뒤늦게 도착해 옛 상태로 덮어쓰지 않도록
   setPrivate(all)
   privateStatus = { state: 'ok', repo, count: privatePosts.length, loadedAt: Date.now() }
+  writePrivateCache(repo, { blob: lastWrittenSha(repo) }) // 다음 새로고침: 트리의 sha만 비교하고 파일은 받지 않음
 }
 
 export async function refreshPrivate() {
   const { status, user } = getAdminState()
   if (status !== 'admin') return
   const seq = ++privateLoadSeq
-  const { readPrivate, privateRepo, assertPrivateRepo } = await privateApi()
+  const { syncPrivate, privateRepo, assertPrivateRepo } = await privateApi()
   const repo = privateRepo(user?.login)
-  privateStatus = { ...privateStatus, state: 'loading', repo }
+  const stale = () => seq !== privateLoadSeq || !isAdminNow()
+  // 1) 이 브라우저 캐시를 먼저 화면에 (저장소 응답을 기다리지 않음). 캐시가 없을 때만 '불러오는 중'
+  const shown = privateStatus.state !== 'off' && privateStatus.state !== 'loading' && privateStatus.repo && repoKeyOf(privateStatus.repo) === repoKeyOf(repo)
+  const cached = await readPrivateCache(repo)
+  if (stale()) return
+  if (!shown && cached) setPrivate(cached.posts)
+  privateStatus = shown || cached ? { ...privateStatus, state: shown ? privateStatus.state : 'ok', repo, count: privatePosts.length, cached: !shown, syncing: true } : { state: 'loading', repo }
   emit()
+  // 2) 뒤에서 저장소와 맞춤 — private 여부 확인은 동시에
+  const check = assertPrivateRepo(repo).then(
+    () => null,
+    (e) => e,
+  )
   try {
-    const res = await readPrivate(repo)
-    if (seq !== privateLoadSeq || !isAdminNow()) return
-    setPrivate(res.posts)
+    const res = await syncPrivate(repo, cached)
+    if (stale()) return
+    if (!res.unchanged) {
+      const changed = !sameJSON(res.posts, privateAll)
+      if (changed || !cached) setPrivate(res.posts) // 바뀐 내용이 있을 때만 화면 갱신
+    } else if (!cached) setPrivate(privateAll)
     privateStatus = { state: res.state, repo, count: privatePosts.length, loadedAt: Date.now() }
+    if (res.state === 'ok') writePrivateCache(repo, { commit: res.commit, blob: res.sha })
+    if (res.files) pruneMediaNotIn(res.files)
     if (res.state !== 'no-repo') {
-      try {
-        await assertPrivateRepo(repo)
-      } catch (e) {
-        if (seq !== privateLoadSeq || !isAdminNow()) return
-        privateStatus = { ...privateStatus, state: 'error', error: e.message }
-      }
+      const err = await check
+      if (stale()) return
+      if (err) privateStatus = { ...privateStatus, state: 'error', error: err.message }
     }
   } catch (e) {
-    if (seq !== privateLoadSeq || !isAdminNow()) return
-    setPrivate([])
-    privateStatus = { state: 'error', repo, error: e.message }
+    if (stale()) return
+    // 캐시를 보여 주던 중이면 내용은 그대로 두고 오류만 표시
+    if (!cached && !shown) setPrivate([])
+    privateStatus = { state: 'error', repo, count: privatePosts.length, error: e.message }
   }
   emit()
   if (privateStatus.state === 'ok') purgeExpired()
@@ -184,13 +220,17 @@ onAdminChange(() => {
   lastAdmin = now
   if (now) refreshPrivate()
   else {
-    // 로그아웃: 메모리의 비공개 글을 즉시 비움
+    // 로그아웃: 메모리의 비공개 글을 즉시 비우고, 이 브라우저의 비공개 캐시(글·사진)도 삭제
     privateLoadSeq++
     setPrivate([])
     privateStatus = { state: 'off' }
+    del(PRIVATE_CACHE).catch(() => {})
+    clearMediaCache()
   }
   emit()
 })
+// 이미 확인된 토큰으로 관리자 화면이 바로 켜진 경우(admin.js) — 상태 변화 알림이 없으므로 여기서 시작
+if (lastAdmin) refreshPrivate()
 
 function dropLocal(id) {
   local = local.filter((p) => p.id !== id || p.deleted)
@@ -387,15 +427,25 @@ async function loadPublished() {
     return Array.isArray(list) ? list : []
   } catch (e) {
     console.warn('[journal] posts.json을 불러오지 못했어요:', e)
-    return []
+    return null
   }
 }
 
 async function load() {
-  const [pub, loc] = await Promise.all([loadPublished(), loadLocal()])
-  published = pub
-  publishedIds = new Set(pub.map((p) => p.id))
-  local = loc
+  // 지난번 공개 글 목록으로 먼저 그리고(posts.json을 기다리지 않음), 받아 오면 맞춤
+  const [loc, cachedPub] = await Promise.all([loadLocal(), get(PUBLISHED_CACHE).catch(() => null)])
+  local = loc // (이후 저장으로 바뀐 local을 아래에서 다시 덮어쓰지 않도록 여기서 한 번만)
+  if (Array.isArray(cachedPub) && !ready) {
+    published = cachedPub
+    publishedIds = new Set(cachedPub.map((p) => p.id))
+    ready = true
+    emit()
+  }
+  const pub = await loadPublished()
+  if (pub) set(PUBLISHED_CACHE, pub).catch(() => {})
+  else if (Array.isArray(cachedPub)) return // 오프라인: 캐시 그대로
+  published = pub || []
+  publishedIds = new Set(published.map((p) => p.id))
   ready = true
   if (prune()) persist().catch(() => {})
   emit()

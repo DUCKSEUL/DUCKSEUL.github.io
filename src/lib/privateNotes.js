@@ -82,6 +82,40 @@ export async function readPrivate(repo) {
   return cur.state !== 'no-repo' && cur.sha !== mine.sha && mine.older.has(cur.sha) ? { posts: mine.posts, sha: mine.sha, state: 'ok' } : cur
 }
 
+/** 이 탭이 마지막으로 커밋한 private-posts.json의 sha (캐시에 함께 보관) */
+export const lastWrittenSha = (repo) => (lastWrite?.key === repoKey(repo) ? lastWrite.sha : null)
+
+/**
+ * 증분 동기화: 이 브라우저 캐시(cached = { commit, blob })와 저장소를 비교해 바뀐 것만 받음
+ * 1) 최신 커밋 sha 1회 (응답 40바이트) — 캐시와 같으면 끝 (파일을 받지 않음)
+ * 2) 다르면 git tree 1회(recursive) — private-posts.json의 blob sha가 캐시와 같으면 끝 (사진만 추가·삭제된 커밋 등)
+ * 3) 그래도 다르면 그 파일 하나만 받음
+ * @returns {{ unchanged?: boolean, posts?: object[], sha: string|null, commit: string|null, state: string, files?: string[] }}
+ */
+export async function syncPrivate(repo, cached) {
+  let commit = null
+  let entry = null
+  let files
+  // 캐시가 없으면(이 기기 첫 방문) 비교할 것이 없으므로 파일 읽기를 동시에 시작해 왕복을 줄임
+  const early = cached ? null : readPrivate(repo).catch((e) => ({ error: e }))
+  try {
+    commit = String(await gh(`${base(repo)}/commits/HEAD`, { accept: 'application/vnd.github.sha', as: 'text' })).trim()
+    if (cached?.commit && cached.commit === commit && cached.blob) return { unchanged: true, commit, sha: cached.blob, state: 'ok' }
+    const tree = await gh(`${base(repo)}/git/trees/${commit}?recursive=1`)
+    files = (tree.tree || []).filter((t) => t.type === 'blob').map((t) => t.path)
+    entry = (tree.tree || []).find((t) => t.path === PRIVATE_FILE)
+    if (entry && cached?.blob === entry.sha) return { unchanged: true, commit, sha: entry.sha, state: 'ok', files }
+  } catch (e) {
+    if (e.status === 401) throw e
+    // 빈 저장소(409)·저장소 없음(404) 등은 아래의 기존 읽기가 상태를 판단
+  }
+  const got = early && (await early)
+  if (got?.error) throw got.error
+  const cur = got || (await readPrivate(repo))
+  // 받은 내용이 방금 본 트리와 같은 버전일 때만 커밋 sha를 기억 (GitHub 반영 지연으로 어긋나면 다음에 트리로 다시 비교)
+  return { ...cur, commit: entry && cur.sha === entry.sha ? commit : null, files }
+}
+
 /**
  * @returns {{ posts: object[], sha: string|null, state: 'ok'|'no-file'|'no-repo' }}
  */
