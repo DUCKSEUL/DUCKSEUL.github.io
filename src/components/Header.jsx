@@ -53,10 +53,20 @@ export default function Header() {
     document.querySelector('.nav a.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [pathname])
   useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 4)
-    on()
+    let frame = 0 // 프레임당 한 번만 확인
+    const check = () => {
+      frame = 0
+      setScrolled(window.scrollY > 4)
+    }
+    const on = () => {
+      if (!frame) frame = requestAnimationFrame(check)
+    }
+    check()
     window.addEventListener('scroll', on, { passive: true })
-    return () => window.removeEventListener('scroll', on)
+    return () => {
+      window.removeEventListener('scroll', on)
+      cancelAnimationFrame(frame)
+    }
   }, [])
 
   return (

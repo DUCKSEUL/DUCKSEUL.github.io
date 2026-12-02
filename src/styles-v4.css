@@ -2684,3 +2684,49 @@ body.is-img-dragging * {
     flex-wrap: wrap;
   }
 }
+
+/* ── 본문 GIF·영상·고해상도 사진: 스크롤 성능 ──
+ * is-anim(움직이는 GIF·MP4·WebM, 1600px 이상 사진)은 별도 GPU 레이어로 분리해 스크롤할 때 다시 그리지 않음
+ * 화면 밖 GIF는 animatedMedia.js가 정지 캔버스(anim-still)로 바꿈 */
+.prose .is-anim,
+.editor-content .img-node .is-anim {
+  will-change: transform;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+.prose video[data-type='figure'] {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 99%;
+  height: auto;
+  margin: 4px 0.5%;
+  border-radius: 6px;
+  background: transparent;
+}
+.editor-content .img-node video {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  margin: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.editor-content .img-node:not([style*='width']) video {
+  width: auto;
+}
+/* 비공개 사진을 받는 동안 자리 표시 · 받지 못한 사진 */
+.prose img[data-private-src]:not([src]),
+.editor-content .img-node img:not([src]),
+.editor-content .img-node video:not([src]),
+.media-loading {
+  display: inline-block;
+  min-width: 48px;
+  min-height: 48px;
+  aspect-ratio: 16 / 9;
+  background: var(--bg-2, #f2f4f6);
+  border-radius: 6px;
+}
+.prose img.is-broken {
+  outline: 1px dashed var(--line);
+}

@@ -11,6 +11,7 @@ import { useRadarPapers, useSortedPapers, groupByDate, fmtGroupDate, BANDS } fro
 import { ProfileLinks } from './About.jsx'
 import { PubLinks } from './Publications.jsx'
 import GitHubContrib from '../components/GitHubContrib.jsx'
+import MediaImg from '../components/MediaImg.jsx'
 
 function Widget({ area, title, icon, to, children, className = '' }) {
   return (
@@ -217,7 +218,7 @@ function JournalWidget() {
                     </strong>
                     <span className="w-post-date">{formatDateTime(p.createdAt, false)}</span>
                   </div>
-                  {thumb && <img src={thumb} alt="" loading="lazy" />}
+                  {thumb && <MediaImg src={thumb} alt="" loading="lazy" />}
                 </Link>
               </li>
             )

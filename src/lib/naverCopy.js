@@ -1,6 +1,8 @@
 // 렌더링된 일지 본문을 네이버 블로그 에디터에 붙여넣기 좋은 HTML(Rich Text)로 변환해 복사합니다.
 // - 모든 서식을 인라인 style로 변환 (클래스/외부 CSS는 붙여넣을 때 사라지므로)
 // - 수식은 고해상도 PNG 이미지로 변환
+import { mediaBlob } from './media.js'
+import { unpauseClone } from './animatedMedia.js'
 import { toPng } from 'html-to-image'
 
 const FONT = "'Nanum Gothic', '나눔고딕', NanumGothic, sans-serif"
@@ -153,6 +155,19 @@ async function mathToImages(live, clone) {
 
 export async function buildNaverHtml(container) {
   const clone = container.cloneNode(true)
+  // 화면 밖이라 정지 캔버스로 바뀐 GIF는 원래 사진으로 · 비공개 사진(이 브라우저 전용 주소)은 data URL로 넣어 붙여넣기에서도 보이게
+  unpauseClone(clone)
+  const privateImgs = [...clone.querySelectorAll('img[data-private-src]')]
+  if (privateImgs.length) {
+    for (const img of privateImgs) {
+      try {
+        img.setAttribute('src', await blobToDataUrl(await mediaBlob(img.getAttribute('data-private-src'))))
+      } catch {
+        /* 받지 못하면 그대로 */
+      }
+      img.removeAttribute('data-private-src')
+    }
+  }
 
   // SVG 사진은 네이버 에디터 호환을 위해 PNG로 변환
   const liveImgs = [...container.querySelectorAll('img')]

@@ -19,8 +19,24 @@ const stamp = () => new Date().toISOString().slice(0, 10)
 const strip = ({ source, syncedAt, ...p }) => p // eslint-disable-line no-unused-vars
 
 /* ── JSON ───────────────────────────────── */
-export function exportJSON(posts) {
-  const data = { version: 1, exportedAt: new Date().toISOString(), posts: posts.map(strip) }
+export async function exportJSON(posts) {
+  // 비공개 글의 사진·영상(비공개 저장소 파일)은 백업 파일 안에 data URL로 담아 이 파일만으로 복원되게 함
+  const { privateNames, mediaBlob, blobToB64 } = await import('./media.js')
+  const withMedia = await Promise.all(
+    posts.map(async (p) => {
+      let html = p.html || ''
+      for (const name of privateNames(html)) {
+        try {
+          const blob = await mediaBlob(name)
+          html = html.split(`src="/private-images/${name}"`).join(`src="data:${blob.type};base64,${await blobToB64(blob)}"`)
+        } catch (e) {
+          console.warn('[export] 사진을 받지 못해 주소로 남깁니다:', name, e)
+        }
+      }
+      return { ...p, html }
+    }),
+  )
+  const data = { version: 1, exportedAt: new Date().toISOString(), posts: withMedia.map(strip) }
   download(`research-journal-${stamp()}.json`, JSON.stringify(data, null, 2), 'application/json')
 }
 

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Icon } from './ui.jsx'
+import MediaImg from './MediaImg.jsx'
 import { formatDateTime, isPublicPost, isPubliclyListed, postText, postThumb } from '../lib/store.js'
 
 export default function PostListItem({ post, onDelete }) {
@@ -40,7 +41,7 @@ export default function PostListItem({ post, onDelete }) {
           </p>
         </div>
         <div className={`post-item-thumb ${thumb ? '' : 'is-empty'}`} aria-hidden>
-          {thumb ? <img src={thumb} alt="" loading="lazy" /> : <span>{(post.category || '연구')[0]}</span>}
+          {thumb ? <MediaImg src={thumb} alt="" loading="lazy" /> : <span>{(post.category || '연구')[0]}</span>}
         </div>
       </Link>
       {onDelete && (

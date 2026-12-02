@@ -15,6 +15,8 @@ import MathView from './MathView.jsx'
 import { DOLLAR_PASTE_RE, acceptDollarMath } from './mathTools.js'
 import { ImageDragSelect } from './imageDrag.js'
 import { CodeIndent } from './codeIndent.js'
+import { displaySrc, isVideoSrc } from '../lib/media.js'
+import { watchAnimated } from '../lib/animatedMedia.js'
 
 /* ── 수식 (인라인 / 블록) ───────────────────── */
 function mathNode(name, inline) {
@@ -247,8 +249,9 @@ export const MathDollar = Extension.create({
 /* ── 사진 (인라인 블록 · 크기 조절) ─────────────
  * 사진은 문단 안의 인라인 노드라서 문단 정렬(text-align)을 그대로 따르고,
  * Alt+1(½) / Alt+2(⅓)로 줄이면 한 줄에 2~3장이 나란히 놓입니다.
- * 저장 형식: <img data-type="figure" src=".." style="width: 49%"> */
-const imgOf = (el) => (el.tagName === 'IMG' ? el : el.querySelector('img'))
+ * 저장 형식: <img data-type="figure" src=".." style="width: 49%">
+ * MP4·WebM 애니메이션은 같은 노드로 다루고 <video autoplay loop muted playsinline>로 저장 (GIF처럼 컨트롤 없이 반복 재생) */
+const imgOf = (el) => (el.tagName === 'IMG' || el.tagName === 'VIDEO' ? el : el.querySelector('img, video'))
 const HANDLES = ['tl', 'tr', 'bl', 'br']
 
 /**
@@ -304,12 +307,13 @@ export const Figure = Node.create({
     }
   },
   parseHTML() {
-    return [{ tag: 'figure[data-type="figure"]' }, { tag: 'img[src]' }]
+    return [{ tag: 'figure[data-type="figure"]' }, { tag: 'img[src]' }, { tag: 'video[src]' }]
   },
   renderHTML({ node }) {
     const { src, alt, width } = node.attrs
     const attrs = { 'data-type': 'figure', src, alt: alt || '' }
     if (width) attrs.style = `width: ${width}`
+    if (isVideoSrc(src)) return ['video', { ...attrs, autoplay: '', loop: '', muted: '', playsinline: '', preload: 'metadata' }]
     return ['img', attrs]
   },
   renderText() {
@@ -321,13 +325,27 @@ export const Figure = Node.create({
       const dom = document.createElement('span')
       dom.className = 'img-node'
       dom.draggable = false // 브라우저 고스트 이미지 끌기 금지 (옮기기는 imageDrag.js의 직접 구현)
-      const img = document.createElement('img')
+      const video = isVideoSrc(initial.attrs.src)
+      const img = document.createElement(video ? 'video' : 'img')
       img.draggable = false
+      if (video) {
+        Object.assign(img, { autoplay: true, loop: true, muted: true, playsInline: true, controls: false })
+        img.setAttribute('muted', '')
+        img.setAttribute('playsinline', '')
+      } else img.decoding = 'async'
       dom.appendChild(img)
+      const unwatch = watchAnimated(img) // 화면 밖으로 나간 GIF·영상은 멈춤
       let extras = []
+      let shown = null // 본문 주소 (비공개 사진은 표시용 주소가 따로 있음)
 
       const apply = () => {
-        if (img.getAttribute('src') !== node.attrs.src) img.setAttribute('src', node.attrs.src || '')
+        if (shown !== node.attrs.src) {
+          const want = (shown = node.attrs.src)
+          if (!video) img.dataset.kind = /^data:image\/gif|\.gif$/i.test(want || '') ? 'gif' : ''
+          const src = displaySrc(want, (u) => shown === want && img.setAttribute('src', u))
+          if (src) img.setAttribute('src', src)
+          else img.removeAttribute('src')
+        }
         img.alt = node.attrs.alt || ''
         dom.style.width = node.attrs.width || ''
       }
@@ -387,7 +405,7 @@ export const Figure = Node.create({
       return {
         dom,
         update(next) {
-          if (next.type !== node.type) return false
+          if (next.type !== node.type || isVideoSrc(next.attrs.src) !== video) return false
           node = next
           apply()
           if (extras.length) {
@@ -406,7 +424,10 @@ export const Figure = Node.create({
         },
         stopEvent: (e) => !!e.target?.classList?.contains('img-handle'),
         ignoreMutation: () => true,
-        destroy: hideHandles,
+        destroy: () => {
+          hideHandles()
+          unwatch()
+        },
       }
     }
   },

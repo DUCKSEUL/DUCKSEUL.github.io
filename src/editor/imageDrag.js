@@ -121,7 +121,7 @@ export const ImageDragSelect = Extension.create({
       const preview = document.createElement('div')
       preview.className = 'img-drag-preview'
       const thumb = document.createElement('img')
-      thumb.src = images[0].node.attrs.src || ''
+      thumb.src = displaySrc(images[0].node.attrs.src, (u) => (thumb.src = u))
       thumb.alt = ''
       preview.appendChild(thumb)
       if (images.length > 1) {

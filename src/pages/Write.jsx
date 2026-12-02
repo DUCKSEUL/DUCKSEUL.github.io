@@ -18,7 +18,8 @@ import { usePosts, newId, isPubliclyListed, isPublicPost } from '../lib/store.js
 import { useAdmin } from '../lib/admin.js'
 import AdminOnly from '../components/AdminOnly.jsx'
 import { saveDraft, loadDraft, clearDraft, relativeTime } from '../lib/drafts.js'
-import { fileToDataUrl, imageFiles, isSvgSrc, svgSrcToPng } from '../lib/image.js'
+import { fileToDataUrl, imageFiles, isSvgSrc, svgSrcToPng, VIDEO_TYPES } from '../lib/image.js'
+import { stashMedia } from '../lib/media.js'
 import NotFound from './NotFound.jsx'
 import { JOURNAL_CATS } from '../lib/labels.js'
 
@@ -130,7 +131,15 @@ function EditorPage({ initial, categories }) {
     if (!ed) return
     for (const f of files) {
       try {
-        const src = await fileToDataUrl(f)
+        if (f.size > 50 * 1024 * 1024) {
+          toast(`「${f.name}」은 50MB가 넘어 넣지 않았어요. 해상도를 줄이거나 MP4로 바꿔 주세요.`, 'error')
+          continue
+        }
+        // 원본 형식 그대로 둘 수 있는 파일은 바로, 그 밖의 형식(SVG·BMP 등)은 PNG로 바꾼 뒤
+        // 비공개 저장소의 파일로 보관하고 본문에는 주소만 넣음 (본문에 data URL을 넣으면 글이 수 MB가 되어 편집·스크롤이 끊김)
+        const direct = /^image\/(png|jpeg|gif|webp)$/i.test(f.type) || VIDEO_TYPES.test(f.type)
+        const data = direct ? null : await fileToDataUrl(f)
+        const src = (await stashMedia(direct ? f : data).catch((e) => console.warn('[editor] 사진 보관 실패:', e))) || data || (await fileToDataUrl(f))
         const at = pos ?? ed.state.selection.from
         ed.chain().focus().insertContentAt(at, { type: 'image', attrs: { src, alt: '' } }).run()
       } catch (e) {
@@ -559,7 +568,7 @@ function EditorPage({ initial, categories }) {
       <input
         ref={fileRef}
         type="file"
-        accept="image/*"
+        accept="image/*,video/mp4,video/webm"
         multiple
         hidden
         onChange={(e) => {

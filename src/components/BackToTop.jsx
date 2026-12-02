@@ -5,10 +5,21 @@ import { Icon } from './ui.jsx'
 export default function BackToTop() {
   const [show, setShow] = useState(false)
   useEffect(() => {
-    const on = () => setShow(window.scrollY > 400)
-    on()
+    // 스크롤 이벤트마다가 아니라 프레임당 한 번만 확인
+    let frame = 0
+    const check = () => {
+      frame = 0
+      setShow(window.scrollY > 400)
+    }
+    const on = () => {
+      if (!frame) frame = requestAnimationFrame(check)
+    }
+    check()
     window.addEventListener('scroll', on, { passive: true })
-    return () => window.removeEventListener('scroll', on)
+    return () => {
+      window.removeEventListener('scroll', on)
+      cancelAnimationFrame(frame)
+    }
   }, [])
   return createPortal(
     <button

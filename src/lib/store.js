@@ -6,6 +6,7 @@
 //   배포가 끝나 posts.json에 같은(또는 더 새) 버전이 보이면 로컬 기록은 자동으로 정리됩니다.
 // 비공개 글: 관리자 GitHub 계정의 private 저장소(private-posts.json) — 관리자 로그인 시에만 불러옴.
 //   방문자 화면에서는 공개 글(posts.json)만 계산에 넣고, 비공개 저장소 API는 호출하지 않습니다.
+import { localizeMedia } from './media.js'
 import { useSyncExternalStore } from 'react'
 import { get, set } from 'idb-keyval'
 import { POSTS_URL, IMAGE_URL, IMAGE_DIR, REPO } from '../config.js'
@@ -119,6 +120,10 @@ function setPrivate(all) {
 export async function commitPrivate(changes, message, guard) {
   const { writePrivate, privateRepo } = await privateApi()
   const repo = privateRepo(getAdminState().user?.login)
+  // 본문의 사진·영상은 비공개 저장소의 파일로 올리고 주소만 남김 (글 파일이 수 MB씩 커지지 않도록)
+  if (changes.upserts?.length) {
+    changes = { ...changes, upserts: await Promise.all(changes.upserts.map(async (p) => ({ ...p, html: await localizeMedia(p.html, repo) }))) }
+  }
   const write = () => writePrivate(repo, changes, message, guard)
   // 글 저장·휴지통·다른 탭이 같은 파일을 동시에 커밋하지 않도록 한 줄로 세움 (다른 탭이 계속 붙잡고 있으면 3분 뒤 포기)
   let all
@@ -191,7 +196,7 @@ function dropLocal(id) {
   local = local.filter((p) => p.id !== id || p.deleted)
 }
 
-const MIME = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', gif: 'gif', webp: 'webp' }
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', mp4: 'video/mp4', webm: 'video/webm' }
 const toBase64 = (blob) =>
   new Promise((ok, fail) => {
     const r = new FileReader()
@@ -233,7 +238,7 @@ export async function inlineSiteImages(html = '', strict = false) {
     try {
       const res = await fetch(`${IMAGE_URL}/${name}`)
       // 없는 파일에 index.html을 돌려주는 경우를 사진으로 오인하지 않도록 형식 확인
-      if (res.ok && (res.headers.get('content-type') || '').startsWith('image/')) return { mime, b64: await toBase64(await res.blob()) }
+      if (res.ok && /^(image|video)\//.test(res.headers.get('content-type') || '')) return { mime, b64: await toBase64(await res.blob()) }
     } catch {
       /* 아래에서 저장소를 직접 읽음 */
     }
@@ -248,7 +253,7 @@ export async function inlineSiteImages(html = '', strict = false) {
   }
   const loaded = await Promise.all([...names].map(async (name) => [name, await load(name)]))
   for (const [name, img] of loaded) {
-    if (img) html = html.split(`${prefix}${name}"`).join(`src="data:image/${img.mime};base64,${img.b64}"`)
+    if (img) html = html.split(`${prefix}${name}"`).join(`src="data:${img.mime};base64,${img.b64}"`)
   }
   return html
 }

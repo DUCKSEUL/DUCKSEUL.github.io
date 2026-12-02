@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { flushSync } from 'react-dom'
 import DOMPurify from 'dompurify'
@@ -12,6 +12,8 @@ import { removePost, deleteMessage } from '../lib/removePost.js'
 import { useAdmin } from '../lib/admin.js'
 import { enqueueSave } from '../lib/saveQueue.js'
 import { renderMathIn } from '../lib/math.js'
+import { viewHtml, hydrateMedia } from '../lib/media.js'
+import { watchAnimatedIn } from '../lib/animatedMedia.js'
 import NotFound from './NotFound.jsx'
 
 function TocList({ toc, active, onGo }) {
@@ -33,6 +35,14 @@ function TocList({ toc, active, onGo }) {
     </ol>
   )
 }
+
+/**
+ * 본문: 내용(html)이 바뀔 때만 다시 그림 — 목차 강조·목차 카드·사진 확대 같은 상태 변화로는 본문 DOM을 건드리지 않음
+ * (본문에 직접 붙인 수식 렌더링·GIF 정지 캔버스가 유지되고, 큰 HTML을 다시 비교하지 않음)
+ */
+const PostBody = memo(function PostBody({ html, bodyRef, onClick }) {
+  return <div ref={bodyRef} className="prose post-body" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
+})
 
 /** 방문자가 비공개(또는 삭제된) 글 주소로 들어왔을 때 — 공개 데이터에는 비공개 글의 제목·본문·존재 여부가 전혀 없음 */
 function PrivateNotice() {
@@ -70,35 +80,64 @@ export default function JournalPost() {
   const hoverTimer = useRef(null)
   useDocumentTitle(post ? `${post.title} · 연구 일지` : '연구 일지')
 
+  const postHtml = post?.html
   const html = useMemo(
-    () => (post ? DOMPurify.sanitize(post.html, { ADD_ATTR: ['target'], FORBID_TAGS: ['style', 'script'] }) : ''),
-    [post],
+    () =>
+      postHtml != null
+        ? viewHtml(DOMPurify.sanitize(postHtml, { ADD_ATTR: ['target', 'playsinline'], FORBID_TAGS: ['style', 'script'] }))
+        : '',
+    [postHtml],
   )
+
+  // 본문 사진 클릭 → 확대 보기 (본문을 다시 그리지 않도록 함수가 바뀌지 않게 고정)
+  const onBodyClick = useCallback((e) => {
+    const img = e.target.closest('img')
+    if (!img || !bodyRef.current.contains(img)) return
+    // 본문 안 모든 사진을 갤러리로 넘기고, 누른 사진의 순서에서 시작 (← → 로 이전·다음)
+    const imgs = [...bodyRef.current.querySelectorAll('img')]
+    const items = imgs.map((el) => ({
+      src: el.currentSrc || el.src,
+      alt: el.closest('figure')?.querySelector('figcaption')?.textContent || el.alt,
+    }))
+    setLightbox({ items, index: Math.max(0, imgs.indexOf(img)) })
+  }, [])
 
   // 수식 렌더링 + 소제목(H2, H3)으로 목차 생성
   useEffect(() => {
     const body = bodyRef.current
     if (!body) return
     renderMathIn(body)
+    hydrateMedia(body) // 비공개 사진·영상: 저장소에서 받아 연결
+    const stopWatch = watchAnimatedIn(body) // 화면 밖 GIF·영상 정지
     const hs = [...body.querySelectorAll('h2, h3')].filter((h) => h.textContent.trim())
     hs.forEach((h, i) => (h.id = `sec-${i + 1}`))
     setToc(hs.map((h) => ({ id: h.id, text: h.textContent.trim(), level: h.tagName === 'H2' ? 2 : 3 })))
+    return stopWatch
   }, [html])
 
-  // 현재 읽는 섹션 강조
+  // 현재 읽는 섹션 강조 — 스크롤 이벤트마다 계산하지 않고 프레임당 한 번(requestAnimationFrame)만, 바뀔 때만 setState
   useEffect(() => {
     if (!toc.length) return
-    const onScroll = () => {
+    const els = toc.map((t) => document.getElementById(t.id))
+    let frame = 0
+    let last = null
+    const measure = () => {
+      frame = 0
       let cur = toc[0].id
-      for (const t of toc) {
-        const el = document.getElementById(t.id)
-        if (el && el.getBoundingClientRect().top < 140) cur = t.id
-      }
-      setActive(cur)
+      els.forEach((el, i) => {
+        if (el && el.getBoundingClientRect().top < 140) cur = toc[i].id
+      })
+      if (cur !== last) setActive((last = cur))
     }
-    onScroll()
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(measure)
+    }
+    measure()
     window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      cancelAnimationFrame(frame)
+    }
   }, [toc])
 
   // 마우스 호버: 올리면 바로 펼치고, 벗어나면 150ms 뒤 접기(알약 ↔ 카드 사이를 지나갈 때 깜빡 닫힘 방지)
@@ -150,18 +189,6 @@ export default function JournalPost() {
     // 목차 카드를 닫고 해당 섹션으로 부드럽게 스크롤 (클릭 한 번)
     flushSync(() => setTocOpen(false))
     document.getElementById(secId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
-
-  const onBodyClick = (e) => {
-    const img = e.target.closest('img')
-    if (!img || !bodyRef.current.contains(img)) return
-    // 본문 안 모든 사진을 갤러리로 넘기고, 누른 사진의 순서에서 시작 (← → 로 이전·다음)
-    const imgs = [...bodyRef.current.querySelectorAll('img')]
-    const items = imgs.map((el) => ({
-      src: el.currentSrc || el.src,
-      alt: el.closest('figure')?.querySelector('figcaption')?.textContent || el.alt,
-    }))
-    setLightbox({ items, index: Math.max(0, imgs.indexOf(img)) })
   }
 
   const copyNaver = async () => {
@@ -251,7 +278,7 @@ export default function JournalPost() {
           </p>
         )}
 
-        <div ref={bodyRef} className="prose post-body" onClick={onBodyClick} dangerouslySetInnerHTML={{ __html: html }} />
+        <PostBody html={html} bodyRef={bodyRef} onClick={onBodyClick} />
 
         <nav className="post-nav" aria-label="다른 일지">
           {older ? (

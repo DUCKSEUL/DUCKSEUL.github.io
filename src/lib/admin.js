@@ -106,12 +106,12 @@ export function getToken() {
   return readToken()
 }
 
-export async function gh(path, { method = 'GET', body, token = readToken(), accept } = {}) {
+export async function gh(path, { method = 'GET', body, token = readToken(), accept, as } = {}) {
   const payload = body ? JSON.stringify(body) : undefined
   // 응답이 오지 않는 요청이 '저장 중'을 영원히 붙잡지 않도록 제한 시간을 둠 (큰 사진을 느린 회선으로 올릴 때는 크기만큼 더 기다림)
   const signal = AbortSignal.timeout?.(method === 'GET' ? 45000 : 30000 + (payload?.length || 0) / 50)
   try {
-    return await request(path, { method, payload, token, accept, signal })
+    return await request(path, { method, payload, token, accept, as, signal })
   } catch (e) {
     if (e?.name !== 'TimeoutError') throw e
     const err = new Error('GitHub가 제한 시간 안에 응답하지 않았어요. 인터넷 연결을 확인해 주세요.')
@@ -120,7 +120,7 @@ export async function gh(path, { method = 'GET', body, token = readToken(), acce
   }
 }
 
-async function request(path, { method, payload, token, accept, signal }) {
+async function request(path, { method, payload, token, accept, as, signal }) {
   const res = await fetch(path.startsWith('http') ? path : API + path, {
     method,
     signal,
@@ -145,6 +145,7 @@ async function request(path, { method, payload, token, accept, signal }) {
     throw err
   }
   if (res.status === 204) return null
+  if (as === 'blob') return res.blob() // 사진·영상 파일
   return accept?.includes('raw') ? res.text() : res.json()
 }
 

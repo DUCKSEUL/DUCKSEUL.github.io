@@ -1,15 +1,17 @@
 // 브라우저에서 GitHub REST API(Git Data API)로 글 데이터와 사진을 저장소에 바로 커밋합니다.
 // 한 번 발행할 때 posts.json + 새 사진 + 쓰지 않게 된 사진 삭제를 "커밋 1개"로 묶어 main에 push하고,
 // main에 push가 일어나면 GitHub Actions(.github/workflows/deploy.yml)가 사이트를 다시 빌드·배포합니다.
+import { mediaAsBase64 } from './media.js'
 import { gh } from './admin.js'
 import { withRetry as retry, isConflict } from './retry.js'
 import { REPO, POSTS_PATH, IMAGE_DIR, IMAGE_URL } from '../config.js'
 
 const R = `/repos/${REPO.owner}/${REPO.name}`
 // SVG는 파일로 올리지 않음(사이트 도메인의 .svg는 직접 열면 스크립트가 실행될 수 있음) → 발행 전에 PNG로 변환
-const EXT = { jpeg: 'jpg', jpg: 'jpg', png: 'png', gif: 'gif', webp: 'webp' }
+const EXT = { 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/webm': 'webm' }
 const DATA_SVG = /src="(data:image\/svg\+xml[^"]*)"/g
-const DATA_IMG = /src="data:image\/([a-z+]+);base64,([^"]+)"/g
+const DATA_IMG = /src="data:((?:image|video)\/[a-z0-9.+-]+);base64,([^"]+)"/g
+const PRIVATE_REF = /src="\/private-images\/([\w.-]+)"/g
 const SITE_IMG = new RegExp(`src="(${IMAGE_URL.replace(/\//g, '\\/')}\\/[^"]+)"`, 'g')
 
 async function sha256(text) {
@@ -30,13 +32,22 @@ async function extractImages(html, images) {
     }
     html = html.split(src).join(png)
   }
+  // 2) 비공개 저장소의 사진·영상 → 같은 이름으로 공개 저장소에 (발행할 때만 공개됨)
+  const refs = [...new Set([...html.matchAll(PRIVATE_REF)].map((m) => m[1]))]
+  if (refs.length) {
+    for (const name of refs) {
+      images.set(name, await mediaAsBase64(name))
+      html = html.split(`src="/private-images/${name}"`).join(`src="${IMAGE_URL}/${name}"`)
+    }
+  }
+  // 3) 본문에 직접 들어 있는 data URL
   const found = [...html.matchAll(DATA_IMG)]
   for (const [, type, b64] of found) {
-    const ext = EXT[type]
+    const ext = EXT[type.toLowerCase()]
     if (!ext) continue
     const name = `${(await sha256(b64)).slice(0, 16)}.${ext}`
     images.set(name, b64)
-    html = html.split(`data:image/${type};base64,${b64}`).join(`${IMAGE_URL}/${name}`)
+    html = html.split(`data:${type};base64,${b64}`).join(`${IMAGE_URL}/${name}`)
   }
   return html
 }

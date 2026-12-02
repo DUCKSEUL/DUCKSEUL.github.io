@@ -79,7 +79,7 @@ const readAsDataUrl = (file) =>
     r.onerror = () => reject(r.error)
     r.readAsDataURL(file)
   })
-const KEEP_TYPES = /^image\/(png|jpeg|gif|webp)$/i
+const KEEP_TYPES = /^(image\/(png|jpeg|gif|webp)|video\/(mp4|webm))$/i
 
 export async function fileToDataUrl(file) {
   if (isSvgFile(file)) return svgToPng(await file.text())
@@ -95,6 +95,8 @@ export async function fileToDataUrl(file) {
   return canvas.toDataURL('image/png')
 }
 
+// 사진 + MP4·WebM 애니메이션(MATLAB·HFSS 결과 등 — GIF보다 훨씬 가볍고 부드러움)
+export const VIDEO_TYPES = /^video\/(mp4|webm)$/i
 export function imageFiles(dataTransfer) {
-  return [...(dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'))
+  return [...(dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/') || VIDEO_TYPES.test(f.type))
 }
