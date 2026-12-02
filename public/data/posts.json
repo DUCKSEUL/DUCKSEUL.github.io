@@ -1,16 +1,5 @@
 [
   {
-    "id": "p-mx5eh2ca7txj",
-    "title": "261202 PhaseShifter 마저 설계하기",
-    "category": "연구 노트",
-    "tags": [],
-    "createdAt": "2026-12-02T00:41:08.890Z",
-    "updatedAt": "2026-12-02T07:43:19.567Z",
-    "draft": false,
-    "isPublic": true,
-    "html": "<p style=\"text-align: center;\"><img data-type=\"figure\" src=\"/journal/images/6fcd4e935e781034.png\" alt=\"\"></p><p style=\"text-align: center;\"><img data-type=\"figure\" src=\"/journal/images/bc7eaa8ecca16248.gif\" alt=\"\" style=\"width: 49%;\"><img data-type=\"figure\" src=\"/journal/images/b16e3585e10a0063.gif\" alt=\"\" style=\"width: 49%;\"></p><p style=\"text-align: center;\">Port 1을 켰을 때 / Port 2를 켰을 때의 animation</p><hr data-style=\"line\"><p style=\"text-align: center;\"><img data-type=\"figure\" src=\"/journal/images/48b40d35f7489358.png\" alt=\"\"></p><p style=\"text-align: center;\">Vertical launch SMA connector</p><hr data-style=\"line\"><p style=\"text-align: center;\"><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://www.amphenolrf.com/en-us/part/292-108j-52s/13663/\">https://www.amphenolrf.com/en-us/part/292-108j-52s/13663/</a></p><p style=\"text-align: center;\"><img data-type=\"figure\" src=\"/journal/images/9acf2149be9926a8.png\" alt=\"\"></p><p style=\"text-align: center;\"><img data-type=\"figure\" src=\"/journal/images/fb2c0c3fbd2bb402.png\" alt=\"\" style=\"width: 49%;\"><img data-type=\"figure\" src=\"/journal/images/1632c33c090244bc.png\" alt=\"\" style=\"width: 49%;\"></p><p style=\"text-align: center;\">Amphenol 것 받아보니 밑의 구멍이 1.29 mm로</p><p style=\"text-align: center;\">SMA pin 1.27 mm보다 조금 큰 것을 확인</p><hr data-style=\"line\"><p style=\"text-align: center;\">Vertical solderless sma connector &lt;&lt; 유기 ㅋㅋ..</p><p style=\"text-align: center;\"><span style=\"font-size: 30pt;\"><strong>정답은 ... end launch solder sma connector</strong></span></p><p style=\"text-align: center;\"></p>"
-  },
-  {
     "id": "start-research-journal",
     "title": "연구 일지를 시작합니다",
     "category": "공지",
