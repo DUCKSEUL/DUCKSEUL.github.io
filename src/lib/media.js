@@ -23,6 +23,17 @@ export const privateNames = (html = '') => [...new Set([...html.matchAll(REF_RE)
 let store
 const db = () => (store ||= createStore('journal-media', 'files'))
 const urls = new Map() // 이름 → object URL (이 탭)
+const names = new Map() // object URL → 이름
+const objectUrl = (name, blob) => {
+  if (!urls.has(name)) {
+    const u = URL.createObjectURL(blob)
+    urls.set(name, u)
+    names.set(u, name)
+  }
+  return urls.get(name)
+}
+/** 화면에 붙인 object URL의 원본 파일 (사이트 보안 정책상 blob: 주소는 fetch할 수 없음) */
+export const blobOfObjectUrl = (u) => (names.has(u) ? mediaBlob(names.get(u)) : null)
 const loading = new Map() // 이름 → Promise<Blob>
 const remote = new Set() // 저장소에 있는 것으로 확인한 이름
 
@@ -55,7 +66,7 @@ async function keep(name, blob, pending) {
   } catch {
     /* 보관하지 못해도 이 탭에서는 object URL로 표시 */
   }
-  if (!urls.has(name)) urls.set(name, URL.createObjectURL(blob))
+  objectUrl(name, blob)
 }
 async function markUploaded(name) {
   remote.add(name)
@@ -114,9 +125,7 @@ export function mediaBlob(name) {
 export const cachedMediaUrl = (name) => urls.get(name) || null
 export async function mediaUrl(name) {
   if (urls.has(name)) return urls.get(name)
-  const blob = await mediaBlob(name)
-  if (!urls.has(name)) urls.set(name, URL.createObjectURL(blob))
-  return urls.get(name)
+  return objectUrl(name, await mediaBlob(name))
 }
 
 /** 붙여넣은·고른 파일(또는 data URL)을 보관하고 본문용 주소를 돌려줌. 업로드는 뒤에서 (실패하면 저장할 때 다시) */

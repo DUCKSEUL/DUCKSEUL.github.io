@@ -3,6 +3,8 @@
 //   → 브라우저가 프레임을 계속 디코딩·래스터하지 않음. 다시 들어오면 원래 <img>로 되돌려 재생
 // - MP4·WebM: 화면 밖이면 pause(), 들어오면 play()
 // - 둘 다 GPU 레이어(is-anim 클래스: will-change/translateZ)로 분리해 스크롤 합성 비용을 줄임
+import { blobOfObjectUrl } from './media.js'
+
 const MARGIN = '200px 0px'
 const watched = new Map() // 관찰 대상(img·video·canvas) → 상태
 const firstFrames = new Map() // src → Promise<ImageBitmap|null>
@@ -21,8 +23,10 @@ function firstFrame(src) {
     firstFrames.set(
       src,
       (async () => {
-        const res = await fetch(src)
-        const dec = new ImageDecoder({ data: res.body, type: 'image/gif' })
+        // 비공개 사진(blob:)은 보관해 둔 원본, 사이트 파일은 fetch · data URL 등은 건너뜀(지금 프레임 그대로)
+        const blob = src.startsWith('blob:') ? await blobOfObjectUrl(src) : src.startsWith(location.origin) ? await (await fetch(src)).blob() : null
+        if (!blob) return null
+        const dec = new ImageDecoder({ data: blob.stream(), type: 'image/gif' })
         const { image } = await dec.decode({ frameIndex: 0 })
         const bmp = await createImageBitmap(image)
         image.close()
