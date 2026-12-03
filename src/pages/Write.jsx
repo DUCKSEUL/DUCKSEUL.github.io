@@ -107,8 +107,8 @@ function EditorPage({ initial, categories }) {
   const submitting = useRef(false)
   const wasPrivate = !!initial && (initial.source === 'private' || (initial.source === 'saving' && !isPublicPost(initial)))
   const onPublic = !!initial && isPubliclyListed(initial.id)
-  // 공개 설정 (새 글 기본값: 공개) — 저장 버튼을 눌러야 실제로 반영됨
-  const [isPublic, setIsPublic] = useState(!(wasPrivate || (initial && !isPublicPost(initial)) || (initial?.draft && !onPublic)))
+  // 공개 설정 (새 글 기본값: 비공개, 기존 글은 저장된 상태 유지) — 저장 버튼을 눌러야 실제로 반영됨
+  const [isPublic, setIsPublic] = useState(!!initial && !(wasPrivate || !isPublicPost(initial) || (initial.draft && !onPublic)))
   const saveRef = useRef(null)
   const fileRef = useRef(null)
   const editorRef = useRef(null)
