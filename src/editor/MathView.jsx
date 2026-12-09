@@ -12,9 +12,9 @@ import { renderLatex } from '../lib/math.js'
 import { applyTemplate } from './MathPalette.jsx'
 import { clearMathRibbon, publishMathRibbon } from './mathRibbonStore.js'
 import VisualMath from './VisualMath.jsx'
+import { MATH_PLACEHOLDER } from './mathLive.js'
 import BuildupField, { fieldLatex } from './BuildupField.jsx'
 
-export const MATH_PLACEHOLDER = '여기에 수식을 입력하세요.'
 
 function parseError(latex, display) {
   try {

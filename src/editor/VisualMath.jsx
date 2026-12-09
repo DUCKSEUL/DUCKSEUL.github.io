@@ -5,7 +5,7 @@
 // - ← → ↑ ↓ / Tab으로 분자↔분모, 첨자↔본문, 행렬 칸 사이 이동 · Backspace는 구조 한 단계씩
 // - Enter · 바깥 클릭 → 표준 LaTeX로 확정(KaTeX 렌더링) / Esc → 확정 후 빠져나감
 import { useEffect, useRef, useState } from 'react'
-import { EMPTY_PAIRS, SHADOW_CSS, WRAP_BRACKETS, cleanLatex, linearToLatex, loadMathLive, toMathLiveTemplate } from './mathLive.js'
+import { EMPTY_PAIRS, MATH_PLACEHOLDER, SHADOW_CSS, WRAP_BRACKETS, cleanLatex, linearToLatex, loadMathLive, toMathLiveTemplate } from './mathLive.js'
 import { isValidLatex } from './mathTools.js'
 import { clearMathRibbon, publishMathRibbon } from './mathRibbonStore.js'
 
@@ -215,6 +215,12 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
   const [ready, setReady] = useState(false)
   const [error, setError] = useState(null)
   const [matrixEnv, setMatrixEnv] = useState(null)
+  // 빈 수식: PPT처럼 '여기에 수식을 입력하십시오.'를 회색 선택 상태로 — 첫 글자를 치는 순간 사라짐
+  const [empty, setEmpty] = useState(!latex)
+  const syncEmpty = () => {
+    const mf = mfRef.current
+    if (mf) setEmpty(mf.mode !== 'latex' && !mf.getValue('latex').trim())
+  }
 
   const current = () => {
     const mf = mfRef.current
@@ -294,10 +300,13 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
     const buffer = (e) => {
       if (mfRef.current && document.activeElement === mfRef.current) return
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
-      if (e.key.length === 1 || ['Enter', 'Backspace', 'Tab'].includes(e.key)) {
+      if (e.key.length === 1 || ['Enter', 'Backspace', 'Tab', 'Escape'].includes(e.key)) {
         e.preventDefault()
         e.stopPropagation()
-        if (e.key.length === 1) queue.push(e.key)
+        if (e.key.length === 1) {
+          queue.push(e.key)
+          setEmpty(false)
+        } else if (e.key === 'Escape' || e.key === 'Enter') queue.push(e.key) // 준비되자마자 확정·취소
       }
     }
     window.addEventListener('keydown', buffer, true)
@@ -327,6 +336,9 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
       mfRef.current = mf
 
       const onKey = (e) => {
+        // 글자를 치는 순간 안내 문구를 바로 걷어 내고(PPT처럼 덮어쓰기), 키 처리가 끝난 뒤 실제 빈 상태로 다시 맞춤
+        if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) setEmpty(false)
+        requestAnimationFrame(syncEmpty)
         if (e.isComposing) return
         const plain = !e.altKey && !e.ctrlKey && !e.metaKey
         if (plain && e.key.length === 1 && typeChar(mf, e.key)) {
@@ -372,7 +384,10 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
         finishRef.current(d === 'backward' ? 'before' : d === 'upward' ? 'up' : d === 'downward' ? 'down' : 'after')
       }
       const onSel = () => setMatrixEnv(matrixEnvAtCaret(mf))
-      const onInput = () => setError(null)
+      const onInput = () => {
+        setError(null)
+        syncEmpty()
+      }
       const onFocusOut = (e) => {
         // 다른 창으로 전환했거나, 상단 리본 등 편집기 안으로 포커스가 옮겨 가면 그대로
         // 바로 확정해야 함: 에디터가 선택을 바꿔 이 편집기가 사라지기 전에
@@ -390,8 +405,15 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
       mf.executeCommand(enterSide === 'start' ? 'moveToMathfieldStart' : 'moveToMathfieldEnd')
       window.removeEventListener('keydown', buffer, true)
       // 모아 둔 글자를 실제로 친 것처럼 재생 (키 입력과 같은 규칙)
-      for (const ch of queue) if (!typeChar(mf, ch)) mf.executeCommand(['typedText', ch])
+      for (const ch of queue) {
+        if (ch === 'Escape' || ch === 'Enter') {
+          finishRef.current('after')
+          return
+        }
+        if (!typeChar(mf, ch)) mf.executeCommand(['typedText', ch])
+      }
       onSel()
+      syncEmpty()
     })
     return () => {
       alive = false
@@ -405,7 +427,7 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
   return (
     <span
       ref={boxRef}
-      className={`ml-box ${display ? 'is-block' : ''} ${error ? 'has-error' : ''}`}
+      className={`ml-box ${display ? 'is-block' : ''} ${error ? 'has-error' : ''} ${empty ? 'is-empty' : ''}`}
       title="Enter 확정 · Esc 닫기 · 상단 [수식] 리본에서 구조·기호 삽입"
       onMouseDown={(e) => {
         // 프레임 여백을 눌러도 수식 칸 포커스 유지
@@ -415,7 +437,13 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
       }}
     >
       <span ref={hostRef} className="ml-host" />
-      {!ready && <span className="ml-loading">수식 편집기 준비 중…</span>}
+      {empty ? (
+        <span className="ml-ph" aria-hidden="true">
+          {MATH_PLACEHOLDER}
+        </span>
+      ) : (
+        !ready && <span className="ml-loading">수식 편집기 준비 중…</span>
+      )}
       {error && (
         <span className="math-box-error" role="alert">
           {error}
