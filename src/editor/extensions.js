@@ -14,6 +14,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import MathView from './MathView.jsx'
 import { DOLLAR_PASTE_RE, acceptDollarMath } from './mathTools.js'
 import { ImageDragSelect } from './imageDrag.js'
+import { ImageCopy } from './imageCopy.js'
 import { CodeIndent } from './codeIndent.js'
 import { displaySrc, isVideoSrc } from '../lib/media.js'
 import { watchAnimated } from '../lib/animatedMedia.js'
@@ -837,6 +838,7 @@ export function buildExtensions() {
     Divider,
     Figure,
     ImageDeleteGuard,
+    ImageCopy,
     ImageSelectionVisuals,
     ImageDragSelect,
     CodeIndent,

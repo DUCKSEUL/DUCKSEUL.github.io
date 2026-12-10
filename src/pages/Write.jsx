@@ -16,6 +16,7 @@ import { enqueueSave } from '../lib/saveQueue.js'
 import { isPurged } from '../lib/tombstones.js'
 import { usePosts, newId, isPubliclyListed, isPublicPost } from '../lib/store.js'
 import { useAdmin } from '../lib/admin.js'
+import { copiedImageAttrs } from '../editor/imageCopy.js'
 import AdminOnly from '../components/AdminOnly.jsx'
 import { saveDraft, loadDraft, clearDraft, relativeTime } from '../lib/drafts.js'
 import { fileToDataUrl, imageFiles, isSvgSrc, svgSrcToPng, VIDEO_TYPES } from '../lib/image.js'
@@ -158,6 +159,13 @@ function EditorPage({ initial, categories }) {
     editorProps: {
       attributes: { class: 'prose editor-content', spellcheck: 'false' },
       handlePaste: (view, event) => {
+        // 이 에디터에서 Ctrl+C로 복사한 사진: 원본 주소·배율 그대로 (PNG로 다시 올리지 않음)
+        const copied = copiedImageAttrs(event.clipboardData)
+        if (copied) {
+          event.preventDefault()
+          view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.nodes.image.create(copied)).scrollIntoView())
+          return true
+        }
         const files = imageFiles(event.clipboardData)
         if (!files.length) return false
         const html = event.clipboardData.getData('text/html')

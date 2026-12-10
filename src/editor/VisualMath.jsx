@@ -364,6 +364,20 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
           else flushRaw(mf)
           return
         }
+        // 원문 칸('\ma' 입력 중) Backspace: 커서 앞 글자 하나씩 — '\ma' → '\m' → '\' → 빈 수식(안내 문구)
+        // (원문 칸이 있는 동안 수식 값은 아직 비어 있으므로 아래의 '빈 상자 Backspace = 수식 삭제'로 새면 안 됨)
+        if (e.key === 'Backspace' && mf.mode === 'latex' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault()
+          e.stopPropagation()
+          const model = modelOf(mf)
+          const g = model?.atoms?.find((a) => a.type === 'latexgroup')
+          const raw = rawText(mf) || ''
+          const k = g && model.selectionIsCollapsed ? model.position - model.offsetOf(g.firstChild) : raw.length
+          if (raw.length <= 1 && k >= raw.length) mf.executeCommand(['complete', 'reject']) // 마지막 글자 → 원문 칸 닫기
+          else if (k > 0 || !model.selectionIsCollapsed) mf.executeCommand('deleteBackward')
+          requestAnimationFrame(syncEmpty)
+          return
+        }
         if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
           e.preventDefault()
           e.stopPropagation()
