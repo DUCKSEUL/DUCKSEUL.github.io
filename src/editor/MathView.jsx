@@ -1,7 +1,7 @@
 // MS Word 방식 수식 상자
 // - 수식 노드가 선택되면(삽입 직후 · 클릭 · ←/→/↑/↓로 진입) 그 자리에서 LaTeX 입력 상자로 바뀜
 // - Enter / Esc / 바깥 클릭 → KaTeX로 확정, 커서는 수식 바로 오른쪽(블록 수식은 아래 줄)으로
-// - 상자 테두리·핸들·드롭다운은 편집 화면 전용 → 저장 HTML(뷰어·네이버 복사)에는 data-latex만 남음
+// - 상자 테두리·핸들·드롭다운은 편집 화면 전용 → 저장 HTML(뷰어)에는 data-latex만 남음
 // - 행렬이 들어 있는 수식: 클릭하면 선택 표시만(LaTeX로 풀지 않음) → 더블 클릭 = 시각적 행렬 편집기, Enter = LaTeX 편집
 // - '\pm' + Space → '±' 같은 수식 자동 고침 (저장 시 표준 LaTeX로)
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'

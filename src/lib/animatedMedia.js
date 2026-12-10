@@ -125,12 +125,3 @@ export function watchAnimatedIn(root) {
   const offs = [...root.querySelectorAll('img, video')].map(watchAnimated)
   return () => offs.forEach((f) => f())
 }
-
-/** 복사·내보내기 전에 복제본에서 정지 캔버스를 걷어내고 원래 사진을 보이게 함 */
-export function unpauseClone(root) {
-  root.querySelectorAll('canvas.anim-still').forEach((c) => c.remove())
-  root.querySelectorAll('[data-anim-paused]').forEach((el) => {
-    el.style.display = ''
-    el.removeAttribute('data-anim-paused')
-  })
-}

@@ -3,7 +3,7 @@
 //   (크기 · 굵게 · 기울임 · 밑줄 · 취소선 · 글자색 · 배경색 / 글꼴은 전역 통일 — Pretendard)
 // - 적용: 선택한 줄들에 문단 유형까지 한 번에 적용
 //   원본에서 꺼져 있던 속성(굵게 아님 · 배경 없음 등)도 그대로 덮어써서 기존 서식을 해제 → 원본 100% 복제
-// 적용은 기존 툴바와 같은 노드·마크라 뷰어·다크 모드·네이버 복사에서도 그대로 유지
+// 적용은 기존 툴바와 같은 노드·마크라 뷰어·다크 모드에서도 그대로 유지
 import { closeHistory } from '@tiptap/pm/history'
 import { blockTypeInfo, blockTypeOf } from './extensions.js'
 

@@ -13,7 +13,7 @@
   --orange: #fe9800;
   --orange-weak: #fff3e0;
   --red: #f04452;
-  --naver: #03c75a;
+  --cat-green: #03c75a;
 
   --bg: #f2f4f6;
   --surface: #ffffff;
@@ -218,13 +218,6 @@ textarea {
 .btn-danger {
   background: var(--red);
   color: #fff;
-}
-.btn-naver {
-  background: var(--naver);
-  color: #fff;
-}
-.btn-naver:hover:not(:disabled) {
-  background: #02b351;
 }
 .danger-text {
   color: var(--red);
@@ -1052,7 +1045,7 @@ kbd {
   gap: 6px;
   font-size: 0.84rem;
   font-weight: 700;
-  color: var(--naver);
+  color: var(--cat-green);
 }
 .post-item h3 {
   margin-top: 6px;
@@ -1161,7 +1154,7 @@ kbd {
 .post-cat {
   font-size: 0.92rem;
   font-weight: 700;
-  color: var(--naver);
+  color: var(--cat-green);
 }
 .post-cat:hover {
   text-decoration: underline;

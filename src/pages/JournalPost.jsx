@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { flushSync } from 'react-dom'
 import DOMPurify from 'dompurify'
-import { Icon, toast, useDocumentTitle } from '../components/ui.jsx'
+import { Icon, useDocumentTitle } from '../components/ui.jsx'
 import Lightbox from '../components/Lightbox.jsx'
 import Modal from '../components/Modal.jsx'
 import BackToTop from '../components/BackToTop.jsx'
@@ -15,6 +15,20 @@ import { renderMathIn } from '../lib/math.js'
 import { viewHtml, hydrateMedia } from '../lib/media.js'
 import { watchAnimatedIn } from '../lib/animatedMedia.js'
 import NotFound from './NotFound.jsx'
+
+/** PDF로 내보내기 전: 비공개 사진 연결 · 사진 디코딩 · 웹폰트(수식 포함) 로딩이 끝날 때까지 (최대 10초) */
+async function waitForMedia(root) {
+  if (!root) return
+  const until = Date.now() + 10000
+  while (root.querySelector('[data-private-src]:not([src]):not(.is-broken)') && Date.now() < until) await new Promise((r) => setTimeout(r, 100))
+  const imgs = [...root.querySelectorAll('img')]
+  imgs.forEach((img) => (img.loading = 'eager'))
+  const left = Math.max(0, until - Date.now())
+  await Promise.race([
+    Promise.all([...imgs.map((img) => (img.complete ? null : img.decode().catch(() => {}))), document.fonts?.ready]),
+    new Promise((r) => setTimeout(r, left)),
+  ])
+}
 
 function TocList({ toc, active, onGo }) {
   return (
@@ -70,15 +84,44 @@ export default function JournalPost() {
   const post = posts.find((p) => p.id === id)
   const bodyRef = useRef(null)
   const [lightbox, setLightbox] = useState(null)
-  const [copying, setCopying] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
   const { isAdmin, status } = useAdmin()
   const [toc, setToc] = useState([])
   const [active, setActive] = useState(null)
   const [tocOpen, setTocOpen] = useState(false) // 플로팅 목차 카드 펼침
+  const [preparing, setPreparing] = useState(false) // PDF 변환 전 사진 불러오는 중
   const tocRef = useRef(null)
   const hoverTimer = useRef(null)
   useDocumentTitle(post ? `${post.title} · 연구 일지` : '연구 일지')
+
+  // 인쇄·PDF 저장(버튼 · Ctrl+P 모두): 다크 모드여도 흰 바탕 라이트 테마로, 기본 파일 이름 = 글 제목
+  const printTitle = post?.title
+  useEffect(() => {
+    if (!printTitle) return
+    let saved = null
+    const before = () => {
+      if (saved) return // 이미 전환됨(인쇄 창이 beforeprint를 두 번 보내는 경우) — 원래 상태를 덮어쓰지 않게
+      const root = document.documentElement
+      saved = { theme: root.getAttribute('data-theme'), title: document.title }
+      root.setAttribute('data-theme', 'light')
+      document.title = printTitle.replace(/[\\/:*?"<>|]+/g, ' ').trim() || '연구 일지'
+    }
+    const after = () => {
+      if (!saved) return
+      const root = document.documentElement
+      if (saved.theme == null) root.removeAttribute('data-theme')
+      else root.setAttribute('data-theme', saved.theme)
+      document.title = saved.title
+      saved = null
+    }
+    window.addEventListener('beforeprint', before)
+    window.addEventListener('afterprint', after)
+    return () => {
+      after()
+      window.removeEventListener('beforeprint', before)
+      window.removeEventListener('afterprint', after)
+    }
+  }, [printTitle])
 
   const postHtml = post?.html
   const html = useMemo(
@@ -191,19 +234,16 @@ export default function JournalPost() {
     document.getElementById(secId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
-  const copyNaver = async () => {
-    setCopying(true)
+  // PDF 변환: 브라우저 인쇄(PDF로 저장) — 글자·수식(KaTeX 웹폰트)·표가 벡터로, 사진은 원본 해상도로 들어감
+  // 화면 요소 숨김·A4 레이아웃은 @media print(styles-v4.css v32), 라이트 테마·파일 이름은 beforeprint 처리기(위)가 맡음
+  const printPdf = async () => {
+    setPreparing(true)
     try {
-      const { buildNaverHtml, copyRichHtml } = await import('../lib/naverCopy.js')
-      const out = await buildNaverHtml(bodyRef.current)
-      await copyRichHtml(out)
-      toast('복사했어요! 네이버 블로그 글쓰기 창에 Ctrl+V로 붙여넣으세요.')
-    } catch (e) {
-      console.warn(e)
-      toast('복사하지 못했어요. 다시 시도해 주세요.', 'error')
+      await waitForMedia(bodyRef.current)
     } finally {
-      setCopying(false)
+      setPreparing(false)
     }
+    window.print()
   }
 
   return (
@@ -227,11 +267,11 @@ export default function JournalPost() {
             </p>
             <div className="post-actions">
               {canSwitch && <VisibilitySwitch isPublic={isPublic} onChange={switchTo} size="sm" />}
+              <button className="btn btn-sm btn-ghost" onClick={printPdf} disabled={preparing} title="A4 PDF로 저장 (인쇄 창에서 'PDF로 저장' 선택)">
+                <Icon name="pdf" size={16} /> {preparing ? '준비 중…' : 'PDF 변환'}
+              </button>
               {isAdmin && (
                 <>
-                  <button className="btn btn-sm btn-naver" onClick={copyNaver} disabled={copying}>
-                    <Icon name="copy" size={16} /> {copying ? '변환 중…' : '네이버 블로그용 복사'}
-                  </button>
                   <Link className="btn btn-sm btn-ghost" to={`/write/${post.id}`}>
                     <Icon name="pen" size={16} /> 수정
                   </Link>

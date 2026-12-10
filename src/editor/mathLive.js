@@ -1,6 +1,6 @@
 // MathLive(<math-field>) 로더 · 공통 설정 — PowerPoint(Office Math)식 구조 수식 편집기
 // - 수식 상자를 처음 열 때만 불러옴(지연 로딩) → 글 읽기·다른 화면에는 영향 없음
-// - 저장은 표준 LaTeX(KaTeX로 렌더링) 그대로 → 기존 글·상세 보기·네이버 복사와 100% 호환
+// - 저장은 표준 LaTeX(KaTeX로 렌더링) 그대로 → 기존 글·상세 보기와 100% 호환
 let loading = null
 
 /** 빈 수식 상자 안내 문구 (PowerPoint와 같은 문구) */

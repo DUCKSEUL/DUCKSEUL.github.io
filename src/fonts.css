@@ -1,8 +1,7 @@
 /* ═══ 전역 폰트 통일: 본문·UI = Pretendard Variable / 수식 = STIX Two Text ═══
  * 웹폰트는 index.html에서 로드 (Pretendard: jsDelivr, STIX Two Text: Google Fonts)
  * - :where()로 감싸 우선순위(specificity)를 0으로 → 코드·수식 입력 상자 등 고정폭 글꼴을 지정한 기존 규칙은 그대로 유지
- * - 수식(KaTeX/MathJax/MathML) · 코드(pre/code/kbd/samp) · 아이콘 폰트와 그 내부는 제외
- * - '네이버 블로그용 복사'는 붙여넣을 HTML에 별도의 인라인 표준 글꼴(naverCopy.js)을 쓰므로 영향 없음 */
+ * - 수식(KaTeX/MathJax/MathML) · 코드(pre/code/kbd/samp) · 아이콘 폰트와 그 내부는 제외 */
 :root {
   --font-ui: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, Roboto, 'Helvetica Neue', 'Segoe UI',
     'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif;

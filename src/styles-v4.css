@@ -2837,3 +2837,143 @@ body.is-img-dragging * {
 .editor-content .math-node:not(.is-editing):hover {
   background: rgba(140, 140, 140, 0.1);
 }
+
+/* ═══ v32: 연구 일지 PDF 변환(인쇄) — A4 세로 · 흰 바탕 · 제목/작성일/카테고리·태그/본문만 ═══
+ * PDF 변환 버튼과 Ctrl+P 모두 적용. 라이트 테마 전환·파일 이름(글 제목)은 JournalPost의 beforeprint 처리기가 맡고,
+ * 아래 토큰 재정의는 그 처리기가 돌지 않는 경우(인쇄 미리보기 에뮬레이션 등)의 안전장치 */
+@page {
+  size: A4 portrait;
+  margin: 16mm 15mm 18mm;
+}
+@media print {
+  :root,
+  :root[data-theme] {
+    --bg: #ffffff !important;
+    --surface: #ffffff !important;
+    --surface-2: #f9fafb !important;
+    --fill: #f2f4f6 !important;
+    --line: #e5e8eb !important;
+    --line-strong: #d1d6db !important;
+    --g900: #191f28 !important;
+    --g800: #333d4b !important;
+    --g700: #4e5968 !important;
+    --g600: #6b7684 !important;
+    --g500: #8b95a1 !important;
+    --g400: #b0b8c1 !important;
+    --blue: #1b64da !important;
+    color-scheme: light !important;
+  }
+  html,
+  body {
+    background: #ffffff !important;
+    color: #191f28;
+  }
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+  /* 화면 전용 요소 */
+  .header,
+  .footer,
+  .back-link,
+  .post-actions,
+  .lock-badge,
+  .private-note,
+  .post-nav,
+  .toc-float,
+  .to-top,
+  .toast-host,
+  .save-status-host,
+  .lightbox,
+  .modal-backdrop {
+    display: none !important;
+  }
+  main,
+  .route-fade,
+  .page.journal {
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .page.journal {
+    display: block !important;
+  }
+  .journal-col.post-col {
+    max-width: none !important;
+    width: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .post-head {
+    margin: 0 0 8mm !important;
+    padding: 0 0 5mm !important;
+    border-bottom: 1px solid #d1d6db;
+    break-after: avoid;
+  }
+  .post-head h1 {
+    color: #191f28 !important;
+  }
+  .post-cat {
+    text-decoration: none !important;
+  }
+  /* 본문: 화면 폭 제한·배경 제거, 글자는 선명한 어두운 색 */
+  .prose.post-body {
+    max-width: none !important;
+    background: transparent !important;
+    color: #191f28;
+    font-size: 10.5pt;
+    line-height: 1.7;
+    orphans: 3;
+    widows: 3;
+  }
+  .prose a {
+    color: #1b64da !important;
+    text-decoration: underline;
+  }
+  .prose :is(h1, h2, h3, h4) {
+    break-after: avoid;
+    break-inside: avoid;
+  }
+  /* 사진·그래프·수식·코드·표·인용: 페이지 경계에서 잘리지 않게 */
+  .prose :is(img, video, figure, pre, table, blockquote, .katex-display, [data-type='math-block'], .math-block, hr) {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .prose :is(img, video) {
+    max-width: 100% !important;
+    height: auto !important;
+    filter: none !important;
+    opacity: 1 !important;
+  }
+  .prose pre {
+    white-space: pre-wrap !important;
+    word-break: break-word;
+    overflow: visible !important;
+    max-height: none !important;
+    border: 1px solid #e5e8eb;
+  }
+  .prose table {
+    overflow: visible !important;
+    display: table !important;
+    width: 100%;
+  }
+  .prose tr {
+    break-inside: avoid;
+  }
+  .prose .katex-display {
+    overflow: visible !important;
+  }
+  /* 화면 밖이라 정지 캔버스로 바꿔 둔 GIF: 원래 사진으로 */
+  .prose canvas.anim-still {
+    display: none !important;
+  }
+  .prose [data-anim-paused] {
+    display: revert !important;
+  }
+}

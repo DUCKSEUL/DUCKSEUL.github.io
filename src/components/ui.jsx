@@ -86,6 +86,12 @@ const PATHS = {
     </>
   ),
   download: <path d="M12 3v12M7 10l5 5 5-5M4 20h16" />,
+  pdf: (
+    <>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5M12 11v6M9.5 14.5L12 17l2.5-2.5" />
+    </>
+  ),
   upload: <path d="M12 21V9M7 14l5-5 5 5M4 4h16" />,
   plus: <path d="M12 5v14M5 12h14" />,
   check: <path d="M5 12.5l4.5 4.5L19 7" />,

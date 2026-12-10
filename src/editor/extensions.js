@@ -544,7 +544,7 @@ export const ImageSelectionVisuals = Extension.create({
 
 /* ── 강제 줄바꿈(Shift+Enter): 에디터 화면에만 ↵ 표시 ──
  * 노드 뷰는 편집 화면에만 쓰이고, 저장 HTML(getHTML)은 renderHTML의 <br> 그대로라
- * 상세 보기·네이버 복사에는 기호가 들어가지 않습니다. */
+ * 상세 보기에는 기호가 들어가지 않습니다. */
 export const MarkedHardBreak = HardBreak.extend({
   addNodeView() {
     return () => {
