@@ -435,7 +435,9 @@ export const Figure = Node.create({
 
 /**
  * 사진 2단계 삭제 (Word · Notion 방식)
- * - 1단계: 사진 바로 오른쪽(또는 사진 다음 빈 줄 맨 앞)에서 Backspace, 사진 바로 왼쪽(또는 사진 앞 줄 끝)에서 Delete
+ * - 0단계: 사진으로 끝나는 줄 바로 다음 줄 맨 앞에서 Backspace → 줄바꿈만 지우고 텍스트 커서를 마지막 사진 바로 오른쪽(사진|)에
+ *   (사진을 선택하지 않음 · 그 줄에 글자가 있으면 사진 뒤로 이어 붙음)
+ * - 1단계: 사진 바로 오른쪽에서 Backspace, 사진 바로 왼쪽(또는 사진 앞 줄 끝)에서 Delete
  *   → 지우지 않고 사진을 선택 상태로(파란 테두리 · 핸들 · 크기 배지)
  * - 2단계: 선택된 상태에서 Backspace/Delete → 실제 삭제 (기본 동작, Ctrl+Z로 복구)
  * - Esc → 선택만 풀고 커서를 사진 바로 오른쪽에 / 방향키·클릭은 기본 동작(선택 해제 + 커서 이동)
@@ -459,7 +461,15 @@ export const ImageDeleteGuard = Extension.create({
         if (isImage($from.nodeBefore)) return select($from.pos - $from.nodeBefore.nodeSize)
         if ($from.parentOffset === 0 && $from.depth >= 1) {
           const prev = doc.resolve($from.before()).nodeBefore
-          if (prev?.isTextblock && isImage(prev.lastChild)) return select($from.before() - 1 - prev.lastChild.nodeSize)
+          if (prev?.isTextblock && isImage(prev.lastChild)) {
+            // 두 줄 사이 경계(앞 줄 닫는 토큰 + 이 줄 여는 토큰)만 지워 합침 → 커서는 합쳐진 지점 = 사진 바로 오른쪽
+            const { state, view } = this.editor
+            const at = $from.before() - 1
+            let tr = state.tr.delete(at, $from.before() + 1)
+            tr = tr.setSelection(TextSelection.create(tr.doc, at)).scrollIntoView()
+            view.dispatch(tr)
+            return true
+          }
         }
       } else {
         if (isImage($from.nodeAfter)) return select($from.pos)
