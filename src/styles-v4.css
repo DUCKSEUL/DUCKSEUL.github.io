@@ -2857,11 +2857,18 @@ body.is-img-dragging * {
 .editor-content .ml-field {
   font-size: 1.1em;
 }
-/* 인라인 입력 상자: 점선 틀(테두리 1px + 안쪽 3px)과 끝 커서 여유 3px을 음수 여백으로 상쇄하고 기준선을 본문 글자에 맞춤
-   → 들어가고 나올 때 수식 글자 · 앞뒤 글자 · ↵ 위치와 줄 높이가 그대로 (PowerPoint처럼 틀은 주변 위에 겹쳐 그려짐) */
+/* 인라인 입력 상자: 수식 + 끝 커서 자리까지 실제로 감싸며 늘어남 (오른쪽 안쪽 여유 = 상자 4px + 내용 칸 4px = 8px)
+   - max-width: 100%는 (예전 음수 오른쪽 여백 때문에) 상자를 수식보다 좁게 만들어 커서·마지막 글자가 점선 밖으로 삐져나갔음
+     → 제한 없이 내용 폭(max-content) 그대로, 오른쪽 음수 여백도 없음(틀이 뒤 글자 위에 겹치지 않게)
+   - 왼쪽 틀(테두리 1 + 안쪽 3)만 음수 여백으로 상쇄 → 들어가고 나올 때 수식 글자 시작 위치 그대로
+   - 기준선은 본문 글자에 맞춤 → 줄 높이 그대로 */
 .editor-content .ml-box:not(.is-block) {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: none;
+  padding: 1px 4px 1px 3px;
   margin-left: -4px;
-  margin-right: -7px;
+  margin-right: 0;
   vertical-align: baseline;
 }
 

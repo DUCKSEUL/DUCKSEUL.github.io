@@ -26,9 +26,12 @@ export const SHADOW_CSS = `
   .ML__cmr { font-family: 'STIX Two Text', 'Times New Roman', KaTeX_Main, serif; }
   .ML__mathbf, .ML__bold { font-family: 'STIX Two Text', 'Times New Roman', KaTeX_Main, serif !important; font-weight: 700; }
   .ML__text { font-family: 'STIX Two Text', 'Times New Roman', serif; }
-  /* 오른쪽 3px: 수식 맨 끝 커서(1.5px)가 overflow: hidden인 내용 칸 가장자리에 걸려 잘리지 않게
-     (이 3px은 바깥 .ml-box의 오른쪽 음수 여백(styles-v4 v34)으로 상쇄 → 뒤 글자·↵ 위치는 확정 후와 같음) */
-  .ML__content { padding: 0 3px 0 0 !important; min-height: 0; }
+  /* 오른쪽 4px: 수식 맨 끝 커서(글자와 2px 띄움 + 1.5px)가 overflow: hidden인 내용 칸 가장자리에 걸려 잘리지 않게
+     (점선 상자가 이 여유까지 감싸며 늘어남: styles-v4 v34) */
+  .ML__content { padding: 0 4px 0 0 !important; min-height: 0; }
+  /* 맨 끝 커서: 마지막 글자(첨자 '0' 등)와 2px 띄워 겹쳐 보이지 않게 (중간 커서는 글자 사이 그대로) */
+  /* 오른쪽 음수 여백으로 폭 0 유지 → 커서가 끝으로 가도 상자 폭·뒤 글자 위치가 바뀌지 않음 (막대는 내용 칸 오른쪽 여유 4px 안에 그려짐) */
+  .ML__base > .ML__caret:last-child::after { margin-left: 2px !important; margin-right: -3.5px !important; }
   .ML__menu-toggle, .ML__virtual-keyboard-toggle { display: none !important; }
   :host, .ML__container { min-height: 0 !important; padding: 0 !important; }
   /* Space 전 원문 글자('\eta')도 PPT처럼 본문과 같은 검정(다크: 밝은 색) — 기본 초록·파랑 대신 */

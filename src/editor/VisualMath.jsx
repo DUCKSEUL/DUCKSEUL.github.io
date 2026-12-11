@@ -342,7 +342,8 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
       mf.smartFence = false // \left( \right)를 자동으로 만들지 않음 (KaTeX 호환 · 예측 가능한 괄호)
       mf.smartMode = false
       mf.mathVirtualKeyboardPolicy = 'manual'
-      mf.defaultMode = 'math'
+      // 인라인 수식은 글줄 크기(textstyle) — 확정 후 KaTeX 인라인과 같은 크기의 분수·큰 연산자 (블록 수식은 displaystyle 그대로)
+      mf.defaultMode = display ? 'math' : 'inline-math'
       // 새로 치는 글자가 앞 노드의 서체(\mathbf · \mathrm …)를 물려받지 않게 — '\mathbf{\eta}' 뒤 '_12'의 12는 보통 글꼴 (PowerPoint와 같음)
       mf.onInsertStyle = () => ({})
       mf.className = 'ml-field'
