@@ -30,6 +30,23 @@ async function waitForMedia(root) {
   ])
 }
 
+/**
+ * 그림 캡션 표시: 사진 문단 바로 다음의 짧은 글 문단(예: 'PEC box 이미징')을 캡션으로 표시
+ * → 인쇄(PDF)에서 작은 가운데 정렬 캡션으로 바꾸고 그림과 다른 페이지로 갈라지지 않게 묶음
+ */
+function markCaptions(body) {
+  const media = (el) => el?.matches?.('p') && el.querySelector('img, video') && !el.textContent.trim()
+  body.querySelectorAll(':scope > p').forEach((p) => {
+    const text = p.textContent.trim()
+    if (!text || text.length > 120 || p.querySelector('img, video, .katex, [data-type]') || !media(p.previousElementSibling)) return
+    p.classList.add('fig-caption')
+    p.previousElementSibling.classList.add('has-caption')
+  })
+}
+
+/** 인쇄 전용 날짜 (예: 2026. 12. 11.) */
+const printDate = (iso) => formatDateTime(iso, false)
+
 function TocList({ toc, active, onGo }) {
   return (
     <ol className="toc-list">
@@ -127,7 +144,12 @@ export default function JournalPost() {
   const html = useMemo(
     () =>
       postHtml != null
-        ? viewHtml(DOMPurify.sanitize(postHtml, { ADD_ATTR: ['target', 'playsinline'], FORBID_TAGS: ['style', 'script'] }))
+        ? viewHtml(
+            DOMPurify.sanitize(postHtml, {
+              ADD_ATTR: ['target', 'playsinline'],
+              FORBID_TAGS: ['style', 'script'],
+            }),
+          )
         : '',
     [postHtml],
   )
@@ -154,7 +176,14 @@ export default function JournalPost() {
     const stopWatch = watchAnimatedIn(body) // 화면 밖 GIF·영상 정지
     const hs = [...body.querySelectorAll('h2, h3')].filter((h) => h.textContent.trim())
     hs.forEach((h, i) => (h.id = `sec-${i + 1}`))
-    setToc(hs.map((h) => ({ id: h.id, text: h.textContent.trim(), level: h.tagName === 'H2' ? 2 : 3 })))
+    markCaptions(body)
+    setToc(
+      hs.map((h) => ({
+        id: h.id,
+        text: h.textContent.trim(),
+        level: h.tagName === 'H2' ? 2 : 3,
+      })),
+    )
     return stopWatch
   }, [html])
 
@@ -249,101 +278,158 @@ export default function JournalPost() {
   return (
     <article className={`page journal ${toc.length ? 'has-toc' : ''}`}>
       <div className="journal-col post-col">
-        <Link to="/journal" className="back-link">
-          <Icon name="chevronLeft" size={18} /> 연구 일지 목록
-        </Link>
+        {/* 인쇄(PDF) 전용 틀: @page 여백 0(브라우저 머리글·바닥글 제거) 대신 thead/tfoot 빈칸이 매 페이지 위아래 여백이 됨.
+            화면에서는 display: contents로 틀이 없는 것처럼 보임 */}
+        <table className="print-frame" role="presentation">
+          <thead>
+            <tr>
+              <td>
+                <div className="print-gap print-gap-top" />
+              </td>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>
+                <header className="print-head" aria-hidden>
+                  <div className="print-head-kicker">
+                    <span>RESEARCH JOURNAL · 연구 일지</span>
+                    <span>{post.category || '연구 노트'}</span>
+                  </div>
+                  <h1 className="print-head-title">{post.title}</h1>
+                  <table className="print-meta">
+                    <tbody>
+                      <tr>
+                        <th>기록일</th>
+                        <td>{formatDateTime(post.createdAt)}</td>
+                        <th>최종 수정</th>
+                        <td>{formatDateTime(post.updatedAt || post.createdAt)}</td>
+                      </tr>
+                      <tr>
+                        <th>작성자</th>
+                        <td>DUCKSEUL</td>
+                        <th>태그</th>
+                        <td>{post.tags?.length ? post.tags.map((t) => `#${t}`).join('  ') : '—'}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </header>
+                <Link to="/journal" className="back-link">
+                  <Icon name="chevronLeft" size={18} /> 연구 일지 목록
+                </Link>
 
-        <header className="post-head">
-          <Link to={`/journal?category=${encodeURIComponent(post.category || '연구 노트')}`} className="post-cat">
-            {post.category || '연구 노트'}
-          </Link>
-          {isAdmin && !isPublic && <span className="lock-badge post-lock">🔒 비공개</span>}
-          <h1>{post.title}</h1>
-          <div className="post-head-row">
-            <p className="post-date">
-              <strong>DUCKSEUL</strong>
-              <span>{formatDateTime(post.createdAt)}</span>
-              {post.updatedAt && post.updatedAt !== post.createdAt && <span>· 수정 {formatDateTime(post.updatedAt)}</span>}
-            </p>
-            <div className="post-actions">
-              {canSwitch && <VisibilitySwitch isPublic={isPublic} onChange={switchTo} size="sm" />}
-              <button className="btn btn-sm btn-ghost" onClick={printPdf} disabled={preparing} title="A4 PDF로 저장 (인쇄 창에서 'PDF로 저장' 선택)">
-                <Icon name="pdf" size={16} /> {preparing ? '준비 중…' : 'PDF 변환'}
-              </button>
-              {isAdmin && (
-                <>
-                  <Link className="btn btn-sm btn-ghost" to={`/write/${post.id}`}>
-                    <Icon name="pen" size={16} /> 수정
+                <header className="post-head">
+                  <Link to={`/journal?category=${encodeURIComponent(post.category || '연구 노트')}`} className="post-cat">
+                    {post.category || '연구 노트'}
                   </Link>
-                  <button className="btn btn-sm btn-ghost" onClick={() => setConfirmDel(true)} aria-label="삭제">
-                    <Icon name="trash" size={16} />
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-          {post.tags?.length > 0 && (
-            <ul className="post-tags">
-              {post.tags.map((t) => (
-                <li key={t}>#{t}</li>
-              ))}
-            </ul>
-          )}
-        </header>
+                  {isAdmin && !isPublic && <span className="lock-badge post-lock">🔒 비공개</span>}
+                  <h1>{post.title}</h1>
+                  <div className="post-head-row">
+                    <p className="post-date">
+                      <strong>DUCKSEUL</strong>
+                      <span>{formatDateTime(post.createdAt)}</span>
+                      {post.updatedAt && post.updatedAt !== post.createdAt && <span>· 수정 {formatDateTime(post.updatedAt)}</span>}
+                    </p>
+                    <div className="post-actions">
+                      {canSwitch && <VisibilitySwitch isPublic={isPublic} onChange={switchTo} size="sm" />}
+                      <button
+                        className="btn btn-sm btn-ghost"
+                        onClick={printPdf}
+                        disabled={preparing}
+                        title="A4 PDF로 저장 (인쇄 창에서 'PDF로 저장' 선택)"
+                      >
+                        <Icon name="pdf" size={16} /> {preparing ? '준비 중…' : 'PDF 변환'}
+                      </button>
+                      {isAdmin && (
+                        <>
+                          <Link className="btn btn-sm btn-ghost" to={`/write/${post.id}`}>
+                            <Icon name="pen" size={16} /> 수정
+                          </Link>
+                          <button className="btn btn-sm btn-ghost" onClick={() => setConfirmDel(true)} aria-label="삭제">
+                            <Icon name="trash" size={16} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  {post.tags?.length > 0 && (
+                    <ul className="post-tags">
+                      {post.tags.map((t) => (
+                        <li key={t}>#{t}</li>
+                      ))}
+                    </ul>
+                  )}
+                </header>
 
-        {isAdmin && post.source === 'private' && (
-          <p className="private-note is-locked" role="note">
-            {stillPublic ? (
-              <>
-                <strong>⚠️ 공개본이 아직 남아 있어 방문자에게 보여요.</strong>
-                <button className="link-btn" onClick={() => switchTo(false)}>
-                  공개 해제 다시 시도
-                </button>
-              </>
-            ) : (
-              <span>
-                🔒 비공개 저장소에만 저장된 글이에요. 방문자에게는 목록에도 보이지 않아요.
-                {post.hasPublic && ' (이전 공개본은 사이트 배포가 끝나면 사라져요)'}
-              </span>
-            )}
-          </p>
-        )}
-        {isAdmin && post.draft && !['private', 'saving'].includes(post.source) && (
-          <p className="private-note" role="note">
-            <Icon name="note" size={18} />
-            {post.source === 'modified'
-              ? '나만 보이는 수정본이에요. 방문자에게는 이전에 발행한 내용이 보여요.'
-              : '나만 보이는 글이에요. 아직 방문자에게 공개되지 않았어요.'}
-            <Link to={`/write/${post.id}`}>발행하러 가기</Link>
-          </p>
-        )}
+                {isAdmin && post.source === 'private' && (
+                  <p className="private-note is-locked" role="note">
+                    {stillPublic ? (
+                      <>
+                        <strong>⚠️ 공개본이 아직 남아 있어 방문자에게 보여요.</strong>
+                        <button className="link-btn" onClick={() => switchTo(false)}>
+                          공개 해제 다시 시도
+                        </button>
+                      </>
+                    ) : (
+                      <span>
+                        🔒 비공개 저장소에만 저장된 글이에요. 방문자에게는 목록에도 보이지 않아요.
+                        {post.hasPublic && ' (이전 공개본은 사이트 배포가 끝나면 사라져요)'}
+                      </span>
+                    )}
+                  </p>
+                )}
+                {isAdmin && post.draft && !['private', 'saving'].includes(post.source) && (
+                  <p className="private-note" role="note">
+                    <Icon name="note" size={18} />
+                    {post.source === 'modified'
+                      ? '나만 보이는 수정본이에요. 방문자에게는 이전에 발행한 내용이 보여요.'
+                      : '나만 보이는 글이에요. 아직 방문자에게 공개되지 않았어요.'}
+                    <Link to={`/write/${post.id}`}>발행하러 가기</Link>
+                  </p>
+                )}
 
-        <PostBody html={html} bodyRef={bodyRef} onClick={onBodyClick} />
+                <PostBody html={html} bodyRef={bodyRef} onClick={onBodyClick} />
 
-        <nav className="post-nav" aria-label="다른 일지">
-          {older ? (
-            <Link to={`/journal/${older.id}`} className="post-nav-item">
-              <span>
-                <Icon name="chevronLeft" size={14} /> 이전 글 · {older.category || '연구 노트'}
-              </span>
-              <strong>{older.title}</strong>
-              <small>{formatDateTime(older.createdAt, false)}</small>
-            </Link>
-          ) : (
-            <span />
-          )}
-          {newer ? (
-            <Link to={`/journal/${newer.id}`} className="post-nav-item next">
-              <span>
-                {newer.category || '연구 노트'} · 다음 글 <Icon name="chevron" size={14} />
-              </span>
-              <strong>{newer.title}</strong>
-              <small>{formatDateTime(newer.createdAt, false)}</small>
-            </Link>
-          ) : (
-            <span />
-          )}
-        </nav>
+                <nav className="post-nav" aria-label="다른 일지">
+                  {older ? (
+                    <Link to={`/journal/${older.id}`} className="post-nav-item">
+                      <span>
+                        <Icon name="chevronLeft" size={14} /> 이전 글 · {older.category || '연구 노트'}
+                      </span>
+                      <strong>{older.title}</strong>
+                      <small>{formatDateTime(older.createdAt, false)}</small>
+                    </Link>
+                  ) : (
+                    <span />
+                  )}
+                  {newer ? (
+                    <Link to={`/journal/${newer.id}`} className="post-nav-item next">
+                      <span>
+                        {newer.category || '연구 노트'} · 다음 글 <Icon name="chevron" size={14} />
+                      </span>
+                      <strong>{newer.title}</strong>
+                      <small>{formatDateTime(newer.createdAt, false)}</small>
+                    </Link>
+                  ) : (
+                    <span />
+                  )}
+                </nav>
+              </td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td>
+                <div className="print-gap print-gap-bottom" />
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+        {/* 인쇄 바닥글: position: fixed → 매 페이지 아래쪽 여백에 반복 */}
+        <div className="print-foot" aria-hidden>
+          <span>DUCKSEUL Research Lab Notebook · {post.title}</span>
+          <span>{printDate(post.createdAt)}</span>
+        </div>
       </div>
 
       {toc.length > 0 && (
