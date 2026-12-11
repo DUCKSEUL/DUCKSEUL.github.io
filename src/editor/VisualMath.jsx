@@ -195,7 +195,7 @@ function toggleStyle(mf, variantStyle) {
  * 글자 하나 처리 — true면 여기서 처리함(기본 동작 막기), false면 MathLive 기본 입력
  * - 원문 칸 안: Space = 조립, '}'는 글자로만(자동 조립 막기), 나머지 글자는 그대로 쌓임
  * - 수식 칸: 수식을 선택한 채 여는 괄호 = 큰 괄호로 감싸기 / '_' '^' '/' '\' '{' '}' = 원문 칸 시작 /
- *   Space = 빈 괄호 쌍이면 [⬚] 조립, 칸 안이면 밖으로, 맨 바깥이면 아무것도 안 함(상자가 닫히지 않게)
+ *   Space = 빈 괄호 쌍이면 [⬚] 조립, 칸 안이면 밖으로, 맨 바깥이면 공백 한 칸('\ ')
  */
 function typeChar(mf, ch) {
   if (mf.mode === 'latex') {
@@ -225,6 +225,8 @@ function typeChar(mf, ch) {
   if (ch === ' ') {
     if (buildPair(mf)) return true
     if (caretDepth(mf) > 0) mf.executeCommand('moveAfterParent')
+    // 맨 바깥(조립할 것 없음): 실제 공백 한 칸 '\ ' — KaTeX 확정 후에도 그대로 한 칸 띄어 보임
+    else mf.insert('\\ ', { format: 'latex', selectionMode: 'after' })
     return true
   }
   return false

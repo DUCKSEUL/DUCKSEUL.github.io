@@ -21,11 +21,13 @@ export function loadMathLive() {
 
 /** 편집기 안 글꼴을 연구 일지 수식 스타일(STIX Two Text)과 통일 — 기호·큰 연산자·괄호는 KaTeX 전용 글꼴 유지 */
 export const SHADOW_CSS = `
-  .ML__mathit { font-family: 'STIX Two Text', 'Times New Roman', KaTeX_Math, serif; font-style: italic; }
+  /* 확정 후 KaTeX(fonts.css: .mathnormal · .mathbf = STIX Two Text, 숫자·연산자 = KaTeX_Main)와 같은 글꼴 — MathLive 기본 규칙이 더 구체적이라 !important */
+  .ML__mathit { font-family: 'STIX Two Text', 'Times New Roman', KaTeX_Math, serif !important; font-style: italic; }
   .ML__cmr { font-family: 'STIX Two Text', 'Times New Roman', KaTeX_Main, serif; }
-  .ML__mathbf, .ML__bold { font-family: 'STIX Two Text', 'Times New Roman', KaTeX_Main, serif; font-weight: 700; }
+  .ML__mathbf, .ML__bold { font-family: 'STIX Two Text', 'Times New Roman', KaTeX_Main, serif !important; font-weight: 700; }
   .ML__text { font-family: 'STIX Two Text', 'Times New Roman', serif; }
-  /* 오른쪽 3px: 수식 맨 끝 커서(1.5px)가 overflow: hidden인 내용 칸 가장자리에 걸려 잘리지 않게 */
+  /* 오른쪽 3px: 수식 맨 끝 커서(1.5px)가 overflow: hidden인 내용 칸 가장자리에 걸려 잘리지 않게
+     (이 3px은 바깥 .ml-box의 오른쪽 음수 여백(styles-v4 v34)으로 상쇄 → 뒤 글자·↵ 위치는 확정 후와 같음) */
   .ML__content { padding: 0 3px 0 0 !important; min-height: 0; }
   .ML__menu-toggle, .ML__virtual-keyboard-toggle { display: none !important; }
   :host, .ML__container { min-height: 0 !important; padding: 0 !important; }
