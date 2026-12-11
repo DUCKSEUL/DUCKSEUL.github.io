@@ -112,6 +112,30 @@ function operandSize(mf) {
   return n
 }
 
+/**
+ * PowerPoint식 2단계 삭제: 커서 바로 앞이 조립된 구조(첨자 붙은 글자 · 분수 · 근호 · 괄호 묶음 · 행렬 등)이면
+ * 첫 Backspace는 그 구조 전체를 선택만 함(첨자 안으로 들어가지 않음) → 다음 Backspace가 선택된 구조를 통째로 삭제
+ * true = 선택함 (평범한 글자·기호면 false → 기본처럼 한 글자 삭제)
+ */
+function selectStructureBefore(mf) {
+  const model = modelOf(mf)
+  if (!model || !model.selectionIsCollapsed) return false
+  const a = model.at(model.position)
+  if (!a || a.type === 'first' || a.type === 'latexgroup' || a.type === 'latex') return false
+  const structure =
+    !!(a.subscript || a.superscript || a.above || a.below) ||
+    (Array.isArray(a.body) && a.body.some((c) => c.type !== 'first')) ||
+    ['genfrac', 'surd', 'subsup', 'leftright', 'array', 'overunder', 'overlap', 'accent', 'box', 'enclose', 'tooltip'].includes(a.type)
+  if (!structure) return false
+  const end = model.offsetOf(a)
+  // '\lambda_0'처럼 첨자만 따로 붙은 원자(subsup)면 밑(\lambda)까지 한 덩어리로
+  const head = a.type === 'subsup' && a.leftSibling && a.leftSibling.type !== 'first' ? a.leftSibling : a
+  const start = head.leftSibling ? model.offsetOf(head.leftSibling) : end - 1
+  if (!(start < end)) return false
+  mf.selection = { ranges: [[start, end]], direction: 'backward' }
+  return true
+}
+
 /** 원문 칸 조립: true = 조립함 */
 function flushRaw(mf) {
   if (mf.mode !== 'latex') return false
@@ -376,6 +400,13 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
           if (raw.length <= 1 && k >= raw.length) mf.executeCommand(['complete', 'reject']) // 마지막 글자 → 원문 칸 닫기
           else if (k > 0 || !model.selectionIsCollapsed) mf.executeCommand('deleteBackward')
           requestAnimationFrame(syncEmpty)
+          return
+        }
+        // 조립된 구조 바로 오른쪽에서 Backspace: 1번째 = 구조 전체 선택, 2번째 = (선택된 상태라) 통째로 삭제
+        // 첨자만 고치려면 ←로 첨자 안에 들어가서 편집
+        if (e.key === 'Backspace' && plain && !e.shiftKey && selectStructureBefore(mf)) {
+          e.preventDefault()
+          e.stopPropagation()
           return
         }
         if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {

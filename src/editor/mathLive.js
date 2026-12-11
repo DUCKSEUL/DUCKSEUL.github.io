@@ -25,7 +25,8 @@ export const SHADOW_CSS = `
   .ML__cmr { font-family: 'STIX Two Text', 'Times New Roman', KaTeX_Main, serif; }
   .ML__mathbf, .ML__bold { font-family: 'STIX Two Text', 'Times New Roman', KaTeX_Main, serif; font-weight: 700; }
   .ML__text { font-family: 'STIX Two Text', 'Times New Roman', serif; }
-  .ML__content { padding: 0 !important; min-height: 0; }
+  /* 오른쪽 3px: 수식 맨 끝 커서(1.5px)가 overflow: hidden인 내용 칸 가장자리에 걸려 잘리지 않게 */
+  .ML__content { padding: 0 3px 0 0 !important; min-height: 0; }
   .ML__menu-toggle, .ML__virtual-keyboard-toggle { display: none !important; }
   :host, .ML__container { min-height: 0 !important; padding: 0 !important; }
   /* Space 전 원문 글자('\eta')도 PPT처럼 본문과 같은 검정(다크: 밝은 색) — 기본 초록·파랑 대신 */
