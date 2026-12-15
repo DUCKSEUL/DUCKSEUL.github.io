@@ -5,7 +5,7 @@
 // - ← → ↑ ↓ / Tab으로 분자↔분모, 첨자↔본문, 행렬 칸 사이 이동 · Backspace는 구조 한 단계씩
 // - Enter · 바깥 클릭 → 표준 LaTeX로 확정(KaTeX 렌더링) / Esc → 확정 후 빠져나감
 import { useEffect, useRef, useState } from 'react'
-import { EMPTY_PAIRS, MATH_PLACEHOLDER, SHADOW_CSS, WRAP_BRACKETS, cleanLatex, linearToLatex, loadMathLive, decorateField, openArgSlots, toMathLiveLatex, toMathLiveTemplate } from './mathLive.js'
+import { EMPTY_PAIRS, MATH_PLACEHOLDER, PLACEHOLDER_SYMBOL, SHADOW_CSS, WRAP_BRACKETS, cleanLatex, linearToLatex, loadMathLive, decorateField, openArgSlots, toMathLiveLatex, toMathLiveTemplate } from './mathLive.js'
 import { isValidLatex } from './mathTools.js'
 import { clearMathRibbon, publishMathRibbon } from './mathRibbonStore.js'
 
@@ -397,6 +397,7 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
     loadMathLive().then(({ MathfieldElement }) => {
       if (!alive || !hostRef.current) return
       const mf = new MathfieldElement()
+      mf.placeholderSymbol = PLACEHOLDER_SYMBOL // 빈 칸 자리를 괄호 높이만큼 (PPT처럼 큰 점선 칸)
       mf.smartFence = false // \left( \right)를 자동으로 만들지 않음 (KaTeX 호환 · 예측 가능한 괄호)
       mf.smartMode = false
       mf.mathVirtualKeyboardPolicy = 'manual'

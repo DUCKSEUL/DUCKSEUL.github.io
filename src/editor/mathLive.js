@@ -35,18 +35,18 @@ export const SHADOW_CSS = `
   /* 함수 표기 J(x) · f(x): 기울임 글자 뒤 이탤릭 보정 여백(KaTeX_Math 기준 0.1em)이 STIX 글자에는 과해 'J (x)'처럼 벌어짐 → 여는 괄호 앞에서만 0
      (표시는 decorateField가 붙임 · 확정 후 KaTeX도 fonts.css에서 같은 규칙) */
   .dk-fn { margin-right: 0 !important; }
-  /* 빈 칸(⬚): PowerPoint처럼 직각 회색 도트 점선 정사각형 — 둥근 글자 '▢'는 감춤(color: transparent) · 표시는 decorateField
+  /* 빈 칸(⬚): PowerPoint처럼 괄호 안을 거의 채우는 세로로 긴 직각 회색 도트 점선 칸 — 자리 글자(PLACEHOLDER_SYMBOL)는 감춤 · 표시는 decorateField
      선택(커서가 칸에)되면 점선 안쪽만 회색, 브라우저·MathLive 선택 배경은 끔 / 글자를 치면 칸이 그 글자로 바뀌며 사라짐 */
   .dk-ph {
     display: inline-block !important;
     box-sizing: border-box;
-    width: 0.72em;
-    height: 0.74em;
-    margin: 0 2px;
+    width: 0.68em;
+    height: 0.82em;
+    margin: 0 1px;
     padding: 0 !important;
-    /* 높이·위치: MathLive는 빈 칸 자리를 글자 기준값으로 배치 → 근호 윗줄(기준선 위 0.67em)·분자 아래 분수선(기준선 아래 0.23em)에
-       닿지 않는 범위 -0.15em ~ 0.59em (0.85em이면 두 선에 겹침) · 폭 0.72em과 거의 정사각형 */
-    vertical-align: -0.15em;
+    /* 위치: 기준선 아래 0.16em ~ 위 0.66em (가운데 = 수식 축 0.25em → 괄호 안 한가운데)
+       MathLive는 근호 윗줄·분수선 자리를 자리 글자 '|'의 높이(0.75em)·깊이(0.25em)로 잡음 → 두 선과 0.1em쯤 떨어짐 */
+    vertical-align: -0.16em;
     border: 1.5px dotted var(--eq-slot, #595959);
     border-radius: 0;
     background: transparent !important;
@@ -91,6 +91,12 @@ export const SHADOW_CSS = `
   }
 `
 
+/**
+ * 빈 칸 자리 글자: 기본 '▢'는 높이가 낮아 근호 윗줄·분수선이 바짝 붙음 → 높이·깊이가 괄호와 같은 '|'로 자리를 넉넉히 잡게 함
+ * (글자 자체는 .dk-ph에서 감추고 CSS 점선 칸으로 그림 · 저장 LaTeX는 '\placeholder{}' → '{}' 그대로)
+ */
+export const PLACEHOLDER_SYMBOL = '|'
+
 const OPENERS = new Set(['(', '[', '{', '⟨'])
 /** 여는 괄호 바로 앞의 기울임 글자에 'dk-fn' 표시 (MathLive는 괄호도 숫자처럼 ML__cmr이라 CSS만으로는 구분 불가) */
 function tightenFnParens(root) {
@@ -123,6 +129,7 @@ export function decorateField(mf) {
   } catch {
     return
   }
+  spaceMleft(mf, root)
   for (const el of root.querySelectorAll('[data-atom-id]')) {
     const ph = ids.has(el.dataset.atomId) && !el.classList.contains('ML__left-right')
     const on = ph && !!el.closest('.ML__selected')
@@ -131,6 +138,30 @@ export function decorateField(mf) {
   }
   // MathLive는 선택 범위 위에 반투명 회색 층(.ML__selection)을 글자 상자 크기로 따로 덮음 → 빈 칸만 선택됐을 땐 숨김(회색은 점선 안쪽에만)
   if (mf.classList.contains('dk-slot-sel') !== slotOnly) mf.classList.toggle('dk-slot-sel', slotOnly)
+}
+
+// TeX 원자 간격(em): 관계 기호 = 굵은 간격, 이항 연산자 = 중간 간격, 쉼표 뒤 = 가는 간격
+const GAP = { mrel: 0.2778, mbin: 0.2222 }
+const isBinary = (a) => a?.type === 'mbin' && !!a.leftSibling && !['first', 'mrel', 'mbin', 'mopen', 'mpunct'].includes(a.leftSibling.type) // '=-(…)'의 '-'는 부호
+/**
+ * 간격 없는 괄호 묶음(\mleft … \mright — J(⬚))은 MathLive에서 앞뒤 간격이 전부 0 → 'x=(⬚)'의 '='와 괄호가 붙어 보임
+ * 확정 후 KaTeX('\mathopen{}\left … \right\mathclose{}')처럼 보통 괄호 규칙대로 '=' · '+' · ',' 옆 간격만 되살림 (글자 J 옆은 0 그대로)
+ */
+function spaceMleft(mf, root) {
+  const atoms = mf._mathfield?.model?.atoms || []
+  for (const a of atoms) {
+    if (a.type !== 'leftright' || !/^mleft/.test(a.variant || '')) continue
+    const el = root.querySelector(`.ML__left-right[data-atom-id="${a.id}"]`)
+    if (!el) continue
+    const L = a.leftSibling
+    const R = a.rightSibling
+    const before = L?.type === 'mrel' ? GAP.mrel : isBinary(L) ? GAP.mbin : L?.type === 'mpunct' ? 0.1667 : 0
+    const after = R?.type === 'mrel' ? GAP.mrel : R?.type === 'mbin' && R.rightSibling ? GAP.mbin : 0
+    const ml = before ? `${before}em` : ''
+    const mr = after ? `${after}em` : ''
+    if (el.style.marginLeft !== ml) el.style.marginLeft = ml
+    if (el.style.marginRight !== mr) el.style.marginRight = mr
+  }
 }
 
 /** MathLive 출력 LaTeX → 저장용 표준 LaTeX (빈 칸 자리표시는 빈 그룹으로) */
