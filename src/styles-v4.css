@@ -2747,6 +2747,9 @@ body.is-img-dragging * {
   --eq-ph-bg: #c6c6c6;
   --eq-ph-ink: #262626;
   --eq-sel: rgba(140, 140, 140, 0.32);
+  /* 수식 안 빈 칸(J(⬚) · √⬚): PowerPoint식 직각 도트 점선 · 선택되면 칸 안쪽만 회색 */
+  --eq-slot: #595959;
+  --eq-slot-on: #bfbfbf;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
@@ -2756,6 +2759,8 @@ body.is-img-dragging * {
     --eq-ph-bg: #475569;
     --eq-ph-ink: #f1f5f9;
     --eq-sel: rgba(148, 163, 184, 0.34);
+    --eq-slot: #94a3b8;
+    --eq-slot-on: #475569;
   }
 }
 :root[data-theme='dark'] {
@@ -2765,6 +2770,8 @@ body.is-img-dragging * {
   --eq-ph-bg: #475569;
   --eq-ph-ink: #f1f5f9;
   --eq-sel: rgba(148, 163, 184, 0.34);
+  --eq-slot: #94a3b8;
+  --eq-slot-on: #475569;
 }
 .editor-content .ml-box,
 .editor-content .ml-box:not(.is-block),

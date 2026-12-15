@@ -33,8 +33,33 @@ export const SHADOW_CSS = `
   /* 오른쪽 음수 여백으로 폭 0 유지 → 커서가 끝으로 가도 상자 폭·뒤 글자 위치가 바뀌지 않음 (막대는 내용 칸 오른쪽 여유 4px 안에 그려짐) */
   .ML__base > .ML__caret:last-child::after { margin-left: 2px !important; margin-right: -3.5px !important; }
   /* 함수 표기 J(x) · f(x): 기울임 글자 뒤 이탤릭 보정 여백(KaTeX_Math 기준 0.1em)이 STIX 글자에는 과해 'J (x)'처럼 벌어짐 → 여는 괄호 앞에서만 0
-     (표시는 tightenFnParens가 붙임 · 확정 후 KaTeX도 fonts.css에서 같은 규칙) */
+     (표시는 decorateField가 붙임 · 확정 후 KaTeX도 fonts.css에서 같은 규칙) */
   .dk-fn { margin-right: 0 !important; }
+  /* 빈 칸(⬚): PowerPoint처럼 직각 회색 도트 점선 정사각형 — 둥근 글자 '▢'는 감춤(color: transparent) · 표시는 decorateField
+     선택(커서가 칸에)되면 점선 안쪽만 회색, 브라우저·MathLive 선택 배경은 끔 / 글자를 치면 칸이 그 글자로 바뀌며 사라짐 */
+  .dk-ph {
+    display: inline-block !important;
+    box-sizing: border-box;
+    width: 0.72em;
+    height: 0.74em;
+    margin: 0 2px;
+    padding: 0 !important;
+    /* 높이·위치: MathLive는 빈 칸 자리를 글자 기준값으로 배치 → 근호 윗줄(기준선 위 0.67em)·분자 아래 분수선(기준선 아래 0.23em)에
+       닿지 않는 범위 -0.15em ~ 0.59em (0.85em이면 두 선에 겹침) · 폭 0.72em과 거의 정사각형 */
+    vertical-align: -0.15em;
+    border: 1.5px dotted var(--eq-slot, #595959);
+    border-radius: 0;
+    background: transparent !important;
+    color: transparent !important;
+    opacity: 1 !important;
+    overflow: hidden;
+    line-height: 0;
+    position: relative;
+  }
+  .dk-ph.dk-ph-on { background: var(--eq-slot-on, #bfbfbf) !important; }
+  .dk-ph::before, .dk-ph::after { background: transparent !important; box-shadow: none !important; }
+  .dk-ph::selection { background: transparent; }
+  :host(.dk-slot-sel) .ML__selection { display: none !important; }
   .ML__menu-toggle, .ML__virtual-keyboard-toggle { display: none !important; }
   :host, .ML__container { min-height: 0 !important; padding: 0 !important; }
   /* Space 전 원문 글자('\eta')도 PPT처럼 본문과 같은 검정(다크: 밝은 색) — 기본 초록·파랑 대신 */
@@ -68,13 +93,44 @@ export const SHADOW_CSS = `
 
 const OPENERS = new Set(['(', '[', '{', '⟨'])
 /** 여는 괄호 바로 앞의 기울임 글자에 'dk-fn' 표시 (MathLive는 괄호도 숫자처럼 ML__cmr이라 CSS만으로는 구분 불가) */
-export function tightenFnParens(root) {
+function tightenFnParens(root) {
   for (const el of root.querySelectorAll('.ML__mathit, .ML__mathbf, .ML__bold')) {
     const n = el.nextElementSibling
     // 보통 괄호 · 간격 없는 괄호 묶음(\mleft — 'J()' + Space로 연 J(⬚))
     const fn = !!n && (OPENERS.has(n.textContent) || n.classList.contains('ML__left-right'))
     if (el.classList.contains('dk-fn') !== fn) el.classList.toggle('dk-fn', fn)
   }
+}
+
+/**
+ * 다시 그릴 때마다 표시 갱신 (MathLive는 입력·커서 이동마다 DOM을 새로 그림)
+ * - 함수 괄호 앞 여백(dk-fn)
+ * - 빈 칸(placeholder 원자 — 글자 '▢'로 그려짐) → 'dk-ph': CSS 도트 점선 정사각형 / 선택(커서가 칸에)이면 'dk-ph-on': 칸 안쪽만 회색
+ *   (MathLive는 placeholder에 전용 class가 없어 모델의 원자 id(data-atom-id)로 찾음 · 글자 '▢'를 직접 친 경우와 구분)
+ */
+export function decorateField(mf) {
+  const root = mf.shadowRoot
+  if (!root) return
+  tightenFnParens(root)
+  let ids
+  let slotOnly = false
+  try {
+    const model = mf._mathfield?.model
+    ids = new Set((model?.atoms || []).filter((a) => a.type === 'placeholder').map((a) => a.id))
+    // 선택이 빈 칸 하나뿐인지 (J() + Space · √ + Space 직후)
+    const [s, e] = model?.selection?.ranges?.[0] || [0, 0]
+    slotOnly = Math.abs(e - s) === 1 && model.at(Math.max(s, e))?.type === 'placeholder'
+  } catch {
+    return
+  }
+  for (const el of root.querySelectorAll('[data-atom-id]')) {
+    const ph = ids.has(el.dataset.atomId) && !el.classList.contains('ML__left-right')
+    const on = ph && !!el.closest('.ML__selected')
+    if (el.classList.contains('dk-ph') !== ph) el.classList.toggle('dk-ph', ph)
+    if (el.classList.contains('dk-ph-on') !== on) el.classList.toggle('dk-ph-on', on)
+  }
+  // MathLive는 선택 범위 위에 반투명 회색 층(.ML__selection)을 글자 상자 크기로 따로 덮음 → 빈 칸만 선택됐을 땐 숨김(회색은 점선 안쪽에만)
+  if (mf.classList.contains('dk-slot-sel') !== slotOnly) mf.classList.toggle('dk-slot-sel', slotOnly)
 }
 
 /** MathLive 출력 LaTeX → 저장용 표준 LaTeX (빈 칸 자리표시는 빈 그룹으로) */

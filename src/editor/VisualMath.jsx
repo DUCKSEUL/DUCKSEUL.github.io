@@ -5,7 +5,7 @@
 // - ← → ↑ ↓ / Tab으로 분자↔분모, 첨자↔본문, 행렬 칸 사이 이동 · Backspace는 구조 한 단계씩
 // - Enter · 바깥 클릭 → 표준 LaTeX로 확정(KaTeX 렌더링) / Esc → 확정 후 빠져나감
 import { useEffect, useRef, useState } from 'react'
-import { EMPTY_PAIRS, MATH_PLACEHOLDER, SHADOW_CSS, WRAP_BRACKETS, cleanLatex, linearToLatex, loadMathLive, openArgSlots, tightenFnParens, toMathLiveLatex, toMathLiveTemplate } from './mathLive.js'
+import { EMPTY_PAIRS, MATH_PLACEHOLDER, SHADOW_CSS, WRAP_BRACKETS, cleanLatex, linearToLatex, loadMathLive, decorateField, openArgSlots, toMathLiveLatex, toMathLiveTemplate } from './mathLive.js'
 import { isValidLatex } from './mathTools.js'
 import { clearMathRibbon, publishMathRibbon } from './mathRibbonStore.js'
 
@@ -420,8 +420,8 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
       }
       if (mf.shadowRoot) {
         // 다시 그릴 때마다(글자 입력 · 커서 이동) 함수 괄호 앞 여백 표시 갱신 — class만 바꾸므로 childList 감시가 다시 돌지 않음
-        tightenFnParens(mf.shadowRoot)
-        fnObs = new MutationObserver(() => tightenFnParens(mf.shadowRoot))
+        decorateField(mf)
+        fnObs = new MutationObserver(() => decorateField(mf))
         fnObs.observe(mf.shadowRoot, { childList: true, subtree: true })
       }
       mfRef.current = mf
