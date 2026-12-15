@@ -5,7 +5,7 @@
 // - ← → ↑ ↓ / Tab으로 분자↔분모, 첨자↔본문, 행렬 칸 사이 이동 · Backspace는 구조 한 단계씩
 // - Enter · 바깥 클릭 → 표준 LaTeX로 확정(KaTeX 렌더링) / Esc → 확정 후 빠져나감
 import { useEffect, useRef, useState } from 'react'
-import { EMPTY_PAIRS, MATH_PLACEHOLDER, SHADOW_CSS, WRAP_BRACKETS, cleanLatex, linearToLatex, loadMathLive, toMathLiveTemplate } from './mathLive.js'
+import { EMPTY_PAIRS, MATH_PLACEHOLDER, SHADOW_CSS, WRAP_BRACKETS, tightenFnParens, cleanLatex, linearToLatex, loadMathLive, toMathLiveTemplate } from './mathLive.js'
 import { isValidLatex } from './mathTools.js'
 import { clearMathRibbon, publishMathRibbon } from './mathRibbonStore.js'
 
@@ -320,6 +320,7 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
 
   useEffect(() => {
     let alive = true
+    let fnObs = null
     done.current = false // (개발 모드 StrictMode의 재마운트 대비)
     // 편집기가 포커스를 받기 전(불러오는 짧은 순간)에 친 글자는 본문으로 새지 않게 모아 두었다가 넘겨줌
     const queue = []
@@ -359,6 +360,12 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
         st.dataset.dk = '1'
         st.textContent = SHADOW_CSS
         mf.shadowRoot.appendChild(st)
+      }
+      if (mf.shadowRoot) {
+        // 다시 그릴 때마다(글자 입력 · 커서 이동) 함수 괄호 앞 여백 표시 갱신 — class만 바꾸므로 childList 감시가 다시 돌지 않음
+        tightenFnParens(mf.shadowRoot)
+        fnObs = new MutationObserver(() => tightenFnParens(mf.shadowRoot))
+        fnObs.observe(mf.shadowRoot, { childList: true, subtree: true })
       }
       mfRef.current = mf
 
@@ -465,6 +472,7 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
     })
     return () => {
       alive = false
+      fnObs?.disconnect()
       window.removeEventListener('keydown', buffer, true)
       done.current = true // 노드 교체(인라인↔블록 전환 등)로 사라질 때 늦게 오는 blur 확정 막기
       mfRef.current?.remove()

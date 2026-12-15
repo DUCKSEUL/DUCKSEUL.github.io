@@ -32,6 +32,9 @@ export const SHADOW_CSS = `
   /* 맨 끝 커서: 마지막 글자(첨자 '0' 등)와 2px 띄워 겹쳐 보이지 않게 (중간 커서는 글자 사이 그대로) */
   /* 오른쪽 음수 여백으로 폭 0 유지 → 커서가 끝으로 가도 상자 폭·뒤 글자 위치가 바뀌지 않음 (막대는 내용 칸 오른쪽 여유 4px 안에 그려짐) */
   .ML__base > .ML__caret:last-child::after { margin-left: 2px !important; margin-right: -3.5px !important; }
+  /* 함수 표기 J(x) · f(x): 기울임 글자 뒤 이탤릭 보정 여백(KaTeX_Math 기준 0.1em)이 STIX 글자에는 과해 'J (x)'처럼 벌어짐 → 여는 괄호 앞에서만 0
+     (표시는 tightenFnParens가 붙임 · 확정 후 KaTeX도 fonts.css에서 같은 규칙) */
+  .dk-fn { margin-right: 0 !important; }
   .ML__menu-toggle, .ML__virtual-keyboard-toggle { display: none !important; }
   :host, .ML__container { min-height: 0 !important; padding: 0 !important; }
   /* Space 전 원문 글자('\eta')도 PPT처럼 본문과 같은 검정(다크: 밝은 색) — 기본 초록·파랑 대신 */
@@ -62,6 +65,15 @@ export const SHADOW_CSS = `
     vertical-align: -0.2em;
   }
 `
+
+const OPENERS = new Set(['(', '[', '{', '⟨'])
+/** 여는 괄호 바로 앞의 기울임 글자에 'dk-fn' 표시 (MathLive는 괄호도 숫자처럼 ML__cmr이라 CSS만으로는 구분 불가) */
+export function tightenFnParens(root) {
+  for (const el of root.querySelectorAll('.ML__mathit, .ML__mathbf, .ML__bold')) {
+    const fn = OPENERS.has(el.nextElementSibling?.textContent)
+    if (el.classList.contains('dk-fn') !== fn) el.classList.toggle('dk-fn', fn)
+  }
+}
 
 /** MathLive 출력 LaTeX → 저장용 표준 LaTeX (빈 칸 자리표시는 빈 그룹으로) */
 export function cleanLatex(s = '') {

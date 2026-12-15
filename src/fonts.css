@@ -48,3 +48,8 @@ body {
 :root .katex .mathbf {
   font-weight: 700;
 }
+/* 함수 표기 J(x) · f(x): KaTeX가 붙이는 이탤릭 보정 여백(KaTeX_Math 글자 기준 inline margin-right)이
+   STIX 기울임 글자에는 과해 'J (x)'처럼 벌어짐 → 여는 괄호 바로 앞에서만 0 (수식 편집기 .dk-fn과 같은 규칙) */
+:root .katex :is(.mathnormal, .mathit, .boldsymbol):has(+ .mopen) {
+  margin-right: 0 !important;
+}
