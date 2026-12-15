@@ -70,7 +70,9 @@ const OPENERS = new Set(['(', '[', '{', '⟨'])
 /** 여는 괄호 바로 앞의 기울임 글자에 'dk-fn' 표시 (MathLive는 괄호도 숫자처럼 ML__cmr이라 CSS만으로는 구분 불가) */
 export function tightenFnParens(root) {
   for (const el of root.querySelectorAll('.ML__mathit, .ML__mathbf, .ML__bold')) {
-    const fn = OPENERS.has(el.nextElementSibling?.textContent)
+    const n = el.nextElementSibling
+    // 보통 괄호 · 간격 없는 괄호 묶음(\mleft — 'J()' + Space로 연 J(⬚))
+    const fn = !!n && (OPENERS.has(n.textContent) || n.classList.contains('ML__left-right'))
     if (el.classList.contains('dk-fn') !== fn) el.classList.toggle('dk-fn', fn)
   }
 }
@@ -79,14 +81,34 @@ export function tightenFnParens(root) {
 export function cleanLatex(s = '') {
   return s
     .replace(/\\placeholder(\[[^\]]*\])?\{[^{}]*\}/g, '{}')
-    .replace(/\\mleft/g, '\\left')
-    .replace(/\\mright/g, '\\right')
+    // 간격 없는 괄호 묶음(J(⬚)): KaTeX에는 \mleft가 없음 → '\mathopen{}\left … \right\mathclose{}'
+    // (\left…\right 묶음은 TeX 규칙상 앞 글자와 가는 공백이 생김 → 빈 여닫이 원자로 보통 괄호처럼 밀착)
+    .replace(/\\mleft/g, '\\mathopen{}\\left')
+    .replace(/\\mright(\\[a-zA-Z]+|\\.|.)/g, '\\right$1\\mathclose{}')
     // 굵은 기울임: MathLive '\mathbf{\mathbfit{x}}' · '\mathbfit{x}'는 KaTeX에 없음 → '\boldsymbol{x}'
     .replace(/\\mathbf\{\\mathbfit\{([^{}]*)\}\}/g, '\\boldsymbol{$1}')
     .replace(/\\mathbfit\{/g, '\\boldsymbol{')
     // 굵은 그리스 문자 + 첨자: MathLive는 '\bm{\eta_{12}}'(첨자까지 굵게)로 내보냄 → 밑수만 굵게 '\boldsymbol{\eta}_{12}'
     .replace(/\\bm\{(\\[a-zA-Z]+|[^\\{}_^])((?:[_^](?:\{[^{}]*\}|[^{}\\\s]))+)\}/g, '\\boldsymbol{$1}$2')
     .trim()
+}
+
+/** 저장된 LaTeX → MathLive (cleanLatex가 만든 '\mathopen{}\left … \right\mathclose{}'를 다시 '\mleft … \mright'로) */
+export function toMathLiveLatex(s = '') {
+  return s.replace(/\\mathopen\{\}\\left/g, '\\mleft').replace(/\\right(\\[a-zA-Z]+|\\.|.)\\mathclose\{\}/g, '\\mright$1')
+}
+
+// 인자를 받아야 하는 명령: Space로 조립할 때 인자가 비어 있으면 점선 칸(#?)을 열고 커서를 첫 칸에 ('\sqrt' + Space → √⬚)
+const ARG_COUNT = {
+  sqrt: 1, frac: 2, dfrac: 2, tfrac: 2, binom: 2, overline: 1, underline: 1, hat: 1, widehat: 1, bar: 1, vec: 1, dot: 1, ddot: 1,
+  tilde: 1, widetilde: 1, overrightarrow: 1, overleftarrow: 1, overbrace: 1, underbrace: 1, boldsymbol: 1, mathrm: 1, mathbf: 1,
+  mathit: 1, mathcal: 1, mathbb: 1, text: 1, operatorname: 1,
+}
+/** '\sqrt' · '\sqrt[3]' · '\frac'처럼 인자 없이 끝난 명령 → '\sqrt{#?}' · '\frac{#?}{#?}' ('\sqrt2' · '\sqrt{x}'는 그대로) */
+export function openArgSlots(tex = '') {
+  return tex.replace(/\\([a-zA-Z]+)((?:\[[^\]]*\])?)(?![A-Za-z0-9{[\\])/g, (m, name, opt) =>
+    ARG_COUNT[name] ? `\\${name}${opt}${'{#?}'.repeat(ARG_COUNT[name])}` : m,
+  )
 }
 
 /** 퀵 팔레트 템플릿(§ ◊ ¦ 표기) → MathLive 삽입 문법(#? 빈 칸, #0 선택 영역) */
@@ -219,18 +241,18 @@ export function linearToLatex(s = '') {
 const FUNCS = new Set(['sin', 'cos', 'tan', 'sec', 'csc', 'cot', 'sinh', 'cosh', 'tanh', 'log', 'ln', 'exp', 'lim', 'max', 'min', 'det', 'arg', 'deg'])
 /** 빈 괄호 쌍 → 큰 괄호 + 점선 칸(#?) */
 export const EMPTY_PAIRS = [
-  ['()', '\\left(#?\\right)'],
-  ['[]', '\\left[#?\\right]'],
-  ['{}', '\\left\\{#?\\right\\}'],
-  ['\\{\\}', '\\left\\{#?\\right\\}'],
-  ['||', '\\left|#?\\right|'],
-  ['<>', '\\left\\langle#?\\right\\rangle'],
+  ['()', '\\mleft(#?\\mright)'],
+  ['[]', '\\mleft[#?\\mright]'],
+  ['{}', '\\mleft\\{#?\\mright\\}'],
+  ['\\{\\}', '\\mleft\\{#?\\mright\\}'],
+  ['||', '\\mleft|#?\\mright|'],
+  ['<>', '\\mleft\\langle#?\\mright\\rangle'],
 ]
 /** 선택한 수식을 감싸는 큰 괄호 (여는 괄호 키 → 템플릿) */
 export const WRAP_BRACKETS = {
-  '(': '\\left(#0\\right)',
-  '[': '\\left[#0\\right]',
-  '{': '\\left\\{#0\\right\\}',
-  '|': '\\left|#0\\right|',
-  '<': '\\left\\langle#0\\right\\rangle',
+  '(': '\\mleft(#0\\mright)',
+  '[': '\\mleft[#0\\mright]',
+  '{': '\\mleft\\{#0\\mright\\}',
+  '|': '\\mleft|#0\\mright|',
+  '<': '\\mleft\\langle#0\\mright\\rangle',
 }

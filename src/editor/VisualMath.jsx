@@ -5,7 +5,7 @@
 // - ← → ↑ ↓ / Tab으로 분자↔분모, 첨자↔본문, 행렬 칸 사이 이동 · Backspace는 구조 한 단계씩
 // - Enter · 바깥 클릭 → 표준 LaTeX로 확정(KaTeX 렌더링) / Esc → 확정 후 빠져나감
 import { useEffect, useRef, useState } from 'react'
-import { EMPTY_PAIRS, MATH_PLACEHOLDER, SHADOW_CSS, WRAP_BRACKETS, tightenFnParens, cleanLatex, linearToLatex, loadMathLive, toMathLiveTemplate } from './mathLive.js'
+import { EMPTY_PAIRS, MATH_PLACEHOLDER, SHADOW_CSS, WRAP_BRACKETS, cleanLatex, linearToLatex, loadMathLive, openArgSlots, tightenFnParens, toMathLiveLatex, toMathLiveTemplate } from './mathLive.js'
 import { isValidLatex } from './mathTools.js'
 import { clearMathRibbon, publishMathRibbon } from './mathRibbonStore.js'
 
@@ -96,12 +96,37 @@ function startRaw(mf, ch) {
   }
 }
 
+// 닫는 구분자 → 여는 짝 ('|'는 value가 '∣'(U+2223)라 command로 비교)
+const CLOSER = { ')': '(', ']': '[', '\\}': '\\{', '|': '|', '\\|': '\\|', '\\rangle': '\\langle' }
+const delimOf = (x) => (x && typeof x.value === 'string' && !x.subscript && !x.superscript ? x.command || x.value : null)
+/**
+ * 커서 바로 앞이 닫는 구분자면 짝이 맞는 여는 구분자까지의 원자 개수 ('|E(x)|' → 6), 아니면 0
+ * → '|E(x)|^2' · '(a+b)^2'의 첨자는 닫는 막대·괄호 하나가 아니라 구분자 쌍 전체를 밑으로 받음
+ */
+function delimGroupSize(a) {
+  const close = delimOf(a)
+  const open = close && CLOSER[close]
+  if (!open) return 0
+  let depth = 0
+  let n = 1
+  for (let x = a.leftSibling; x && x.type !== 'first'; x = x.leftSibling, n++) {
+    const d = delimOf(x)
+    if (open === close) {
+      if (d === open) return n + 1
+    } else if (d === close) depth++
+    else if (d === open && depth-- === 0) return n + 1
+  }
+  return 0
+}
+
 /** 바로 앞의 피연산자 원자 개수 — 연속된 영문/숫자 한 글자 원자는 한 덩어리('ab/c' → \frac{ab}{c}), 그 밖에는 원자 1개 */
 function operandSize(mf) {
   const model = modelOf(mf)
   if (!model) return 0
   let a = model.at(model.position)
   if (!a || a.type === 'first') return 0
+  const g = delimGroupSize(a)
+  if (g) return g
   const simple = (x) => x && x.type === 'mord' && typeof x.value === 'string' && /^[A-Za-z0-9.]$/.test(x.value) && !x.subscript && !x.superscript
   if (!simple(a)) return 1
   let n = 0
@@ -136,6 +161,33 @@ function selectStructureBefore(mf) {
   return true
 }
 
+/** 선택 영역이 빈 점선 칸 하나뿐인지 */
+function onlyPlaceholder(mf) {
+  try {
+    return /^\\placeholder(\[[^\]]*\])?\{\}$/.test(mf.getValue(mf.selection, 'latex').trim())
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Tab: 다음 빈 칸(분자 → 분모 등)이 있으면 그리로, 없으면 지금 구조 바깥 오른쪽으로 (√x| + Tab → √x 뒤)
+ * true = 처리함 (맨 바깥이고 빈 칸도 없으면 false → 기본 동작)
+ */
+function tabOut(mf) {
+  const model = modelOf(mf)
+  if (!model) return false
+  // (MathLive의 moveToNextPlaceholder는 빈 칸이 없으면 수식 상자 밖으로 포커스를 넘겨 버림 → 있을 때만 호출)
+  const pos = model.position
+  if (model.atoms?.some((a) => a.type === 'placeholder' && model.offsetOf(a) > pos)) {
+    mf.executeCommand('moveToNextPlaceholder')
+    return true
+  }
+  if (caretDepth(mf) === 0) return false
+  mf.executeCommand('moveAfterParent')
+  return true
+}
+
 /** 원문 칸 조립: true = 조립함 */
 function flushRaw(mf) {
   if (mf.mode !== 'latex') return false
@@ -144,11 +196,15 @@ function flushRaw(mf) {
   if (!raw) return true
   let prev = ''
   if (/^[_^/]/.test(raw)) {
+    const model = modelOf(mf)
+    const grouped = !!delimGroupSize(model?.at(model.position))
     const n = operandSize(mf)
     for (let k = 0; k < n; k++) mf.executeCommand('extendSelectionBackward')
     if (n) prev = mf.getValue(mf.selection, 'latex')
+    // 구분자 쌍 전체를 한 덩어리 밑으로: '{|E(x)|}^{2}' (분수 '(a+b)/c'는 괄호를 벗겨 \frac{a+b}{c} — linearToLatex가 처리)
+    if (grouped && prev && !(raw[0] === '/' && prev[0] === '(')) prev = `{${prev}}`
   }
-  const tex = linearToLatex(prev + raw)
+  const tex = openArgSlots(linearToLatex(prev + raw))
   mf.insert(tex, { format: 'latex', selectionMode: /\{\}|#\?|\placeholder/.test(tex) ? 'placeholder' : 'after', focus: true })
   return true
 }
@@ -209,7 +265,8 @@ function typeChar(mf, ch) {
     return true
   }
   const model = modelOf(mf)
-  if (model && !model.selectionIsCollapsed && WRAP_BRACKETS[ch]) {
+  // 빈 점선 칸(√⬚ · J(⬚))이 선택된 것은 '감쌀 수식'이 아님 → 그 칸에 글자로 입력
+  if (model && !model.selectionIsCollapsed && WRAP_BRACKETS[ch] && !onlyPlaceholder(mf)) {
     mf.insert(WRAP_BRACKETS[ch], { format: 'latex', selectionMode: 'after', focus: true })
     return true
   }
@@ -354,7 +411,7 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
       // '\cd' → '\cdot' 같은 자동 완성 제안 끄기: 제안 글자가 원문 칸에 끼어 → 키로 받아들여지며 원문이 조립돼 버림
       mf.popoverPolicy = 'off'
       mf.smartSuperscript = false
-      mf.value = latex
+      mf.value = toMathLiveLatex(latex)
       if (mf.shadowRoot && !mf.shadowRoot.querySelector('style[data-dk]')) {
         const st = document.createElement('style')
         st.dataset.dk = '1'
@@ -396,6 +453,12 @@ export default function VisualMath({ latex, display, enterSide, apiRef, onCommit
           if (e.key === 'ArrowLeft' && !edge.start) mf.position = modelOf(mf).position - 1
           else if (e.key === 'ArrowRight' && !edge.end) mf.position = modelOf(mf).position + 1
           else flushRaw(mf)
+          return
+        }
+        // Tab: 다음 빈 칸 → 없으면 구조(√ · 분수 · 괄호 칸) 바깥 오른쪽으로
+        if (e.key === 'Tab' && plain && !e.shiftKey && mf.mode !== 'latex' && tabOut(mf)) {
+          e.preventDefault()
+          e.stopPropagation()
           return
         }
         // 원문 칸('\ma' 입력 중) Backspace: 커서 앞 글자 하나씩 — '\ma' → '\m' → '\' → 빈 수식(안내 문구)
