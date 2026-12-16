@@ -2728,6 +2728,12 @@ body.is-img-dragging * {
   border-radius: 6px;
 }
 .prose img.is-broken {
+  display: inline-block;
+  min-width: 48px;
+  min-height: 48px;
+  aspect-ratio: 16 / 9;
+  background: var(--bg-2, #f2f4f6);
+  border-radius: 6px;
   outline: 1px dashed var(--line);
 }
 

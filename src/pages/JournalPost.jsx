@@ -17,6 +17,13 @@ import { watchAnimatedIn } from '../lib/animatedMedia.js'
 import NotFound from './NotFound.jsx'
 
 /** PDF로 내보내기 전: 비공개 사진 연결 · 사진 디코딩 · 웹폰트(수식 포함) 로딩이 끝날 때까지 (최대 10초) */
+/**
+ * 본문 주소 허용 목록: DOMPurify 기본값(http·https·mailto·tel… · 상대 경로) + blob:
+ * - 기본값은 blob: 주소의 src를 지워 사진이 크기 0으로 사라짐 (data:image/…는 img·video에서 원래 허용, style·width 속성도 유지)
+ * - javascript: 같은 위험한 스킴은 여전히 막힘
+ */
+const SAFE_URI = /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|blob):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i
+
 async function waitForMedia(root) {
   if (!root) return
   const until = Date.now() + 10000
@@ -148,6 +155,7 @@ export default function JournalPost() {
             DOMPurify.sanitize(postHtml, {
               ADD_ATTR: ['target', 'playsinline'],
               FORBID_TAGS: ['style', 'script'],
+              ALLOWED_URI_REGEXP: SAFE_URI,
             }),
           )
         : '',

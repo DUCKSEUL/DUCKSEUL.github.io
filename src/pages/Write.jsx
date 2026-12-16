@@ -20,7 +20,7 @@ import { copiedImageAttrs } from '../editor/imageCopy.js'
 import AdminOnly from '../components/AdminOnly.jsx'
 import { saveDraft, loadDraft, clearDraft, relativeTime } from '../lib/drafts.js'
 import { fileToDataUrl, imageFiles, isSvgSrc, svgSrcToPng, VIDEO_TYPES } from '../lib/image.js'
-import { stashMedia } from '../lib/media.js'
+import { stashMedia, isObjectUrl, adoptObjectUrl, privateSrcOfObjectUrl } from '../lib/media.js'
 import NotFound from './NotFound.jsx'
 import { JOURNAL_CATS } from '../lib/labels.js'
 
@@ -56,6 +56,44 @@ function sanitizeSvgImages(editor) {
       })
   }
 }
+
+/**
+ * 붙여넣기 등으로 들어온 blob: 주소 사진(이 탭에서만 보이는 임시 주소)을 즉시 파일 주소로 교체
+ * — 그대로 저장하면 편집기에서는 보이지만 저장 후 상세 보기·다른 기기에서는 사진이 사라짐
+ */
+const blobBusy = new Set()
+function adoptBlobImages(editor) {
+  const found = []
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === 'image' && isObjectUrl(node.attrs.src || '') && !blobBusy.has(node.attrs.src)) found.push(node.attrs.src)
+  })
+  for (const src of new Set(found)) {
+    blobBusy.add(src)
+    adoptObjectUrl(src).then((next) => {
+      blobBusy.delete(src)
+      if (editor.isDestroyed) return
+      if (!next) {
+        toast('붙여넣은 사진 중 하나를 저장할 수 있는 파일로 바꾸지 못했어요. 사진 파일을 직접 다시 넣어 주세요.', 'error')
+        return
+      }
+      const { tr } = editor.state
+      let changed = false
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name !== 'image' || node.attrs.src !== src) return
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: next })
+        changed = true
+      })
+      if (changed) editor.view.dispatch(tr.setMeta('addToHistory', false))
+    })
+  }
+}
+
+/** 붙여넣는 HTML 안의 blob: 주소 중 이 탭이 아는 비공개 사진은 붙여넣는 순간 원래 주소로 */
+const unblobPastedHtml = (html) =>
+  html.includes('blob:') ? html.replace(/(<(?:img|video)\b[^>]*?\ssrc=")(blob:[^"]+)"/gi, (m, pre, u) => {
+    const known = privateSrcOfObjectUrl(u.replace(/&amp;/g, '&'))
+    return known ? `${pre}${known}"` : m
+  }) : html
 
 export default function Write() {
   const { id } = useParams()
@@ -158,6 +196,7 @@ function EditorPage({ initial, categories }) {
     shouldRerenderOnTransaction: true,
     editorProps: {
       attributes: { class: 'prose editor-content', spellcheck: 'false' },
+      transformPastedHTML: unblobPastedHtml,
       handlePaste: (view, event) => {
         // 이 에디터에서 Ctrl+C로 복사한 사진: 원본 주소·배율 그대로 (PNG로 다시 올리지 않음)
         const copied = copiedImageAttrs(event.clipboardData)
@@ -188,8 +227,12 @@ function EditorPage({ initial, categories }) {
       dirty.current = true
       docChanged.current = true
       sanitizeSvgImages(ed)
+      adoptBlobImages(ed)
     },
-    onCreate: ({ editor: ed }) => sanitizeSvgImages(ed),
+    onCreate: ({ editor: ed }) => {
+      sanitizeSvgImages(ed)
+      adoptBlobImages(ed)
+    },
   })
   editorRef.current = editor
 

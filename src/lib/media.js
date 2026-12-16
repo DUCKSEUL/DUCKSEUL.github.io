@@ -167,6 +167,63 @@ function dataUrlToBlob(src) {
   return m ? b64ToBlob(m[2], m[1].toLowerCase()) : null
 }
 
+// ── blob: 주소 (이 탭에서만 살아 있는 임시 주소) ──────
+// 뷰어·편집기는 비공개 사진을 blob: 주소로 표시함. 화면의 사진을 범위 복사해 붙여넣거나 다른 경로로
+// 이 주소가 본문에 들어가면, 같은 탭의 편집기에서는 보이지만 저장 후(새로고침·다른 기기)에는 사라짐
+// → 본문에 들어오는 즉시·저장 직전에 원래 파일 주소(/private-images/…)로 되돌리거나 파일로 보관
+const BLOB_RE = /src="(blob:[^"]+)"/g
+export const isObjectUrl = (src = '') => /^blob:/i.test(src)
+/** 이 탭이 만든 비공개 사진의 blob: 주소 → 본문용 주소 (모르는 주소면 null) */
+export const privateSrcOfObjectUrl = (u) => (names.has(u) ? `${PRIVATE_MEDIA_URL}/${names.get(u)}` : null)
+
+/** blob: 주소의 그림을 다시 그려 PNG로 (사이트 보안 정책상 blob:은 fetch할 수 없지만 <img>로는 읽을 수 있음) */
+function rasterizeObjectUrl(u) {
+  return new Promise((ok, fail) => {
+    const img = new Image()
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas')
+        c.width = img.naturalWidth
+        c.height = img.naturalHeight
+        if (!c.width || !c.height) throw new Error('빈 그림')
+        c.getContext('2d').drawImage(img, 0, 0)
+        c.toBlob((b) => (b ? ok(b) : fail(new Error('png'))), 'image/png')
+      } catch (e) {
+        fail(e)
+      }
+    }
+    img.onerror = () => fail(new Error('이미 사라진 blob: 주소'))
+    img.src = u
+  })
+}
+
+const adopting = new Map() // blob: 주소 → Promise<본문용 주소|null>
+/** blob: 주소를 본문용 주소로: 이 탭이 아는 비공개 사진이면 원래 주소, 아니면 그림을 PNG로 보관 · 실패하면 null */
+export function adoptObjectUrl(u) {
+  const known = privateSrcOfObjectUrl(u)
+  if (known) return Promise.resolve(known)
+  if (!adopting.has(u)) {
+    const p = rasterizeObjectUrl(u)
+      .then((png) => stashMedia(png))
+      .catch((e) => {
+        console.warn('[media] blob: 사진을 파일로 보관하지 못했어요:', e)
+        return null
+      })
+    adopting.set(u, p)
+  }
+  return adopting.get(u)
+}
+
+/** 본문 HTML의 blob: 주소를 모두 본문용 주소로 (되살릴 수 없는 주소는 그대로) */
+export async function resolveObjectUrls(html = '') {
+  if (!html.includes('src="blob:')) return html
+  for (const u of new Set([...html.matchAll(BLOB_RE)].map((m) => m[1]))) {
+    const src = await adoptObjectUrl(u.replace(/&amp;/g, '&'))
+    if (src) html = html.split(`src="${u}"`).join(`src="${src}"`)
+  }
+  return html
+}
+
 // ── 업로드 ───────────────────────
 let checked = null // 비공개 저장소인지 확인한 저장소 키
 async function ensurePrivate(repo) {
@@ -215,6 +272,7 @@ export async function uploadPending(names, repo) {
  * 어떤 파일이든 올리지 못하면 그 사진만 예전 방식(data URL)으로 남겨 사진을 잃지 않음.
  */
 export async function localizeMedia(html = '', repo) {
+  html = await resolveObjectUrls(html) // blob: 주소는 저장하면 사라지므로 먼저 파일 주소로
   const hasData = html.includes('src="data:')
   const refs = privateNames(html)
   if (!hasData && !refs.length) return html
@@ -269,6 +327,17 @@ export function viewHtml(html = '') {
 /** 아직 연결되지 않은 사진·영상을 받아 연결 */
 export function hydrateMedia(root) {
   if (!root) return
+  // 받지 못한 사진(사라진 blob: 주소 · 지워진 파일 등)은 크기 0으로 숨지 않고 자리 표시로 보이게
+  const broken = (el) => {
+    el.setAttribute('alt', '사진을 불러오지 못했어요')
+    el.classList.add('is-broken')
+  }
+  for (const el of root.querySelectorAll('img, video')) {
+    if (el.tagName === 'IMG') el.loading = 'eager' // 본문 사진은 지연 로딩으로 멈추지 않게 바로 받음
+    el.addEventListener('error', () => broken(el), { once: true })
+    if (el.tagName === 'IMG' && el.complete && el.getAttribute('src') && !el.naturalWidth) broken(el)
+    if (!el.getAttribute('src') && !el.hasAttribute('data-private-src') && !el.querySelector('source')) broken(el)
+  }
   for (const el of root.querySelectorAll('[data-private-src]')) {
     if (el.getAttribute('src')) continue
     const name = el.getAttribute('data-private-src')

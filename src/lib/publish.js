@@ -1,7 +1,7 @@
 // 브라우저에서 GitHub REST API(Git Data API)로 글 데이터와 사진을 저장소에 바로 커밋합니다.
 // 한 번 발행할 때 posts.json + 새 사진 + 쓰지 않게 된 사진 삭제를 "커밋 1개"로 묶어 main에 push하고,
 // main에 push가 일어나면 GitHub Actions(.github/workflows/deploy.yml)가 사이트를 다시 빌드·배포합니다.
-import { mediaAsBase64 } from './media.js'
+import { mediaAsBase64, resolveObjectUrls } from './media.js'
 import { gh } from './admin.js'
 import { withRetry as retry, isConflict } from './retry.js'
 import { REPO, POSTS_PATH, IMAGE_DIR, IMAGE_URL } from '../config.js'
@@ -21,6 +21,7 @@ async function sha256(text) {
 
 /** 본문의 data URL 사진을 파일로 분리하고 src를 사이트 경로로 바꿉니다. */
 async function extractImages(html, images) {
+  html = await resolveObjectUrls(html) // 0) 이 탭에서만 보이는 blob: 주소 → 비공개 파일 주소 (아래 2)에서 공개 파일로)
   // 1) SVG data URL → 안전한 PNG (변환 실패 시 사진 제거)
   for (const [, src] of [...html.matchAll(DATA_SVG)]) {
     const { svgSrcToPng } = await import('./image.js')
